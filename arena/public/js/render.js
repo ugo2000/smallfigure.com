@@ -6,7 +6,7 @@
 //   · 血槽损伤拖影——真实血量瞬间掉，白色残影慢慢追，掉血量一目了然
 //   · 角色头像框 + 分段气槽 + 八角计时器
 //   · 超必杀斜切特写（cut-in）
-import { STAGE_W, GROUND_Y, MAX_HP, MAX_METER, CHARACTERS, charById, BTN } from '../shared/consts.js';
+import { STAGE_W, GROUND_Y, MAX_HP, MAX_METER, CHARACTERS, charById, BTN, STAGE_OWNERS, stageFor } from '../shared/consts.js';
 import { SpriteRig, animFor, beginRenderFrame, ANIMS } from './rig.js';
 
 const W = STAGE_W, H = 540;
@@ -26,11 +26,30 @@ function inputArrow(m) {
   return '·';
 }
 
+// 六座主场，一座归一个角色。`owner` 决定"谁的对局会打到这座场"，
+// `music` 是 audio.js 里 STAGE_MUSIC 的键（场景与配乐一一对应，不是随机搭配）。
+// 排序同时是 STAGE_MUSIC 的索引，改动顺序必须两边一起改。
 const STAGES = [
-  { id:'temple', name:'Morning Temple', sky:['#ffe6bb','#f2a96b','#8e4f4a'], far:'#7a4d58', mid:'#3d3048', near:'#211d30', ground:'#2a2333', deep:'#120b16', moon:'#fff2d0', accent:'#ffcf7a', tint:'rgba(255,170,90,.07)' },
-  { id:'bamboo', name:'Whispering Bamboo', sky:['#dcf3e6','#8fc4ae','#3f7d72'], far:'#3c6e68', mid:'#274f4d', near:'#173634', ground:'#1b3330', deep:'#07120f', moon:'#f2fff6', accent:'#9ff3c8', tint:'rgba(120,255,200,.055)' },
-  { id:'arena',  name:'Moonlit Ring', sky:['#0d1730','#243566','#4a3a6e'], far:'#2d2a55', mid:'#1c1c3c', near:'#111128', ground:'#191930', deep:'#05050e', moon:'#eef2ff', accent:'#8fb6ff', tint:'rgba(120,160,255,.08)' }
+  { id:'temple', owner:'longying', music:'temple', name:'Morning Temple',
+    cn:'晨钟古刹', sky:['#ffe6bb','#f2a96b','#8e4f4a'], far:'#7a4d58', mid:'#3d3048', near:'#211d30', ground:'#2a2333', deep:'#120b16', moon:'#fff2d0', accent:'#ffcf7a', tint:'rgba(255,170,90,.07)' },
+  { id:'forge', owner:'tiesha', music:'forge', name:'Iron Forge',
+    cn:'铁砂熔炉', sky:['#f7c48c','#b34a33','#4a1518'], far:'#5c2a2e', mid:'#3a1a20', near:'#241014', ground:'#2a1418', deep:'#0d0507', moon:'#ffd2a0', accent:'#ff8a4a', tint:'rgba(255,90,40,.10)' },
+  { id:'snow', owner:'baihe', music:'snow', name:'Crane Snowfield',
+    cn:'鹤汀雪原', sky:['#e2f1ff','#a7c8dd','#5c7f96'], far:'#7fa0b8', mid:'#4f7088', near:'#33506a', ground:'#3d5872', deep:'#0b1520', moon:'#ffffff', accent:'#cdeeff', tint:'rgba(180,225,255,.09)' },
+  { id:'tavern', owner:'zuixian', music:'tavern', name:'Drunken Tavern',
+    cn:'醉仙酒肆', sky:['#f6e2c8','#c79a86','#5e4260'], far:'#6b5570', mid:'#43324c', near:'#2a2033', ground:'#2f2436', deep:'#120c16', moon:'#ffe9c8', accent:'#e8b8ff', tint:'rgba(210,140,255,.07)' },
+  { id:'desert', owner:'xiewei', music:'desert', name:'Scorpion Dunes',
+    cn:'蝎尾沙丘', sky:['#ffe0a8','#e0975c','#7d4230'], far:'#8a5a3e', mid:'#5e3a28', near:'#3a2418', ground:'#42281a', deep:'#140a06', moon:'#fff0c0', accent:'#ffc061', tint:'rgba(255,180,80,.09)' },
+  { id:'night', owner:'shiseng', music:'night', name:'Moonlit Shrine',
+    cn:'古刹月擂', sky:['#0d1730','#243566','#4a3a6e'], far:'#2d2a55', mid:'#1c1c3c', near:'#111128', ground:'#191930', deep:'#05050e', moon:'#eef2ff', accent:'#8fb6ff', tint:'rgba(120,160,255,.08)' }
 ];
+
+// 选场逻辑在 shared/consts.js（纯函数，两端共用，另有单测覆盖全部组合）。
+// 这里只做一次顺序一致性检查：STAGES 数组必须按 STAGE_OWNERS 的次序排。
+export { stageFor };
+if (STAGE_OWNERS.some((o, i) => !STAGES[i] || STAGES[i].owner !== o)) {
+  console.warn('[stage] STAGES 顺序与 STAGE_OWNERS 不一致，选场会错位');
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -47,6 +66,7 @@ export class Renderer {
     this.flash = 0;
     this.flashColor = '#fff';
     this.stageIndex = 0;
+    this.rivalId = null;
     this.t = 0;
     this.camX = 0;
     this.comboPop = [0, 0];
@@ -254,7 +274,11 @@ export class Renderer {
     }
   }
 
-  setStage(i) { this.stageIndex = i % STAGES.length; }
+  setStage(i) { this.stageIndex = ((i % STAGES.length) + STAGES.length) % STAGES.length; }
+
+  // 对手是谁：决定场景里叠加的"对手印记"（纹样 + 图腾色）。
+  // 同一座场遇到不同对手，画面是不一样的——这才是"不同人物对打背景不同"。
+  setRival(charId) { this.rivalId = charId || null; }
 
   // 消费引擎事件 -> 视觉特效
   handleEvents(evs) {
@@ -459,12 +483,13 @@ export class Renderer {
     g.addColorStop(0, s.sky[0]); g.addColorStop(.5, s.sky[1]); g.addColorStop(1, s.sky[2]);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
-    // 月/日
+    // 月/日：熔炉和雪原不适合挂一轮大太阳，按场景缩一档
+    const sunSc = s.id === 'forge' ? 0.56 : (s.id === 'snow' ? 0.82 : 1);
     const mx = W * 0.72 - this.camX * 0.06, my = 110;
-    const mg = ctx.createRadialGradient(mx, my, 8, mx, my, 150);
+    const mg = ctx.createRadialGradient(mx, my, 8, mx, my, 150 * sunSc);
     mg.addColorStop(0, s.moon); mg.addColorStop(.28, s.accent + 'b0'); mg.addColorStop(1, 'transparent');
-    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, 150, 0, 7); ctx.fill();
-    ctx.fillStyle = s.moon; ctx.beginPath(); ctx.arc(mx, my, 42, 0, 7); ctx.fill();
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, 150 * sunSc, 0, 7); ctx.fill();
+    ctx.fillStyle = s.moon; ctx.beginPath(); ctx.arc(mx, my, 42 * sunSc, 0, 7); ctx.fill();
 
     // 光晕放射条：很淡，但让天空不是一块平渐变
     ctx.save();
@@ -499,7 +524,10 @@ export class Renderer {
     // 中景建筑/竹林（视差 0.3）
     ctx.save(); ctx.translate(-this.camX * 0.3, 0);
     if (s.id === 'temple') this.drawTemple(ctx, s);
-    else if (s.id === 'bamboo') this.drawBamboo(ctx, s);
+    else if (s.id === 'forge') this.drawForge(ctx, s);
+    else if (s.id === 'snow') this.drawSnow(ctx, s);
+    else if (s.id === 'tavern') this.drawTavern(ctx, s);
+    else if (s.id === 'desert') this.drawDesert(ctx, s);
     else this.drawArena(ctx, s);
     ctx.restore();
 
@@ -527,16 +555,61 @@ export class Renderer {
     ctx.fillStyle = gl; ctx.fillRect(0, GROUND_Y, W, 46);
     ctx.strokeStyle = s.accent; ctx.globalAlpha = .34; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(W, GROUND_Y); ctx.stroke();
-    // 透视地砖：纵向缝 + 横向缝，越靠下越稀（近大远小）
-    ctx.globalAlpha = .16;
-    for (let x = -this.camX % 80; x < W; x += 80) {
-      ctx.beginPath(); ctx.moveTo(x, GROUND_Y); ctx.lineTo(x - 26, H); ctx.stroke();
+    // 地表材质：室内铺砖，沙地刮风纹，雪地起雪堆，铁厂铺钢板。
+    // 全都共用一套透视砖缝会很假——沙漠里长出地砖，一眼就出戏。
+    if (s.id === 'desert') {
+      ctx.strokeStyle = s.accent; ctx.lineWidth = 1.6;
+      for (let i = 0; i < 7; i++) {
+        ctx.globalAlpha = 0.05 + (i % 3) * 0.018;
+        const y = GROUND_Y + 8 + i * 13;
+        ctx.beginPath();
+        for (let x = -this.camX * 0.4; x <= W; x += 26) {
+          const yy = y + Math.sin(x * 0.014 + i * 1.7) * 3.2;
+          x <= -this.camX * 0.4 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (s.id === 'snow') {
+      // 雪堆：几道横向的软拱，读得出地面有起伏而不是一块布
+      for (let i = 0; i < 3; i++) {
+        ctx.globalAlpha = 0.13 + i * 0.05;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        const y = GROUND_Y + 18 + i * 26;
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 40) {
+          ctx.lineTo(x, y + Math.sin(x * 0.007 + i * 2.2) * 7);
+        }
+        ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (s.id === 'forge') {
+      // 钢板：横向长缝 + 铆钉，不做纵向透视缝
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.13; ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const y = GROUND_Y + 12 + i * 30;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      ctx.fillStyle = s.accent; ctx.globalAlpha = 0.16;
+      for (let x = -this.camX * 0.5; x < W + 40; x += 58) {
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath(); ctx.arc(x, GROUND_Y + 12 + i * 30, 1.6, 0, 7); ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // 透视地砖：纵向缝 + 横向缝，越靠下越稀（近大远小）
+      ctx.globalAlpha = .16;
+      for (let x = -this.camX % 80; x < W; x += 80) {
+        ctx.beginPath(); ctx.moveTo(x, GROUND_Y); ctx.lineTo(x - 26, H); ctx.stroke();
+      }
+      ctx.globalAlpha = .10;
+      for (const [yy, d] of [[GROUND_Y + 16, 26], [GROUND_Y + 38, 34], [GROUND_Y + 66, 44]]) {
+        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = .10;
-    for (const [yy, d] of [[GROUND_Y + 16, 26], [GROUND_Y + 38, 34], [GROUND_Y + 66, 44]]) {
-      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
     // 底部压暗，给画面一个"前景"，视线自然收回中间
     const bv = ctx.createLinearGradient(0, H - 54, 0, H);
     bv.addColorStop(0, 'transparent'); bv.addColorStop(1, 'rgba(2,4,8,.72)');
@@ -553,18 +626,22 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
-    // 前景遮挡：只在竹林舞台保留两根近景竹子，视差拉出纵深。
-    // 其它舞台不再放灰方块——那种生硬的矩形看起来像没画完，不如干净。
-    if (s.id === 'bamboo') {
+    // 前景遮挡：只在酒肆舞台保留两根近景竹，视差拉出纵深。
+    // 必须贴到画面最外侧——放进来一点就会压住酒旗和棚子。
+    if (s.id === 'tavern') {
       ctx.save();
-      ctx.fillStyle = s.near; ctx.globalAlpha = .62;
-      for (const x of [52, W - 70]) {
-        ctx.fillRect(x, 0, 18, H);
-        for (let y = 50; y < 420; y += 96) ctx.fillRect(x - 22, y, 62, 6);
+      ctx.fillStyle = s.near; ctx.globalAlpha = .58;
+      for (const x of [12, W - 28]) {
+        ctx.fillRect(x, 0, 12, H);
+        for (let y = 50; y < 420; y += 96) ctx.fillRect(x - 15, y, 42, 5);
       }
       ctx.globalAlpha = 1;
       ctx.restore();
     }
+
+    // 对手印记：同一座场，换上不同的对手，云纹/图腾就跟着换。压在染色层下面，
+    // 所以只会变成"空气里的暗纹"，不会抢人物。
+    this.drawRivalSigil(ctx);
 
     // 舞台色调整体染色，统一画面调性
     if (s.tint) { ctx.fillStyle = s.tint; ctx.fillRect(0, 0, W, H); }
@@ -609,6 +686,469 @@ export class Renderer {
     ctx.quadraticCurveTo(x, baseY - h * 1.02, x + w / 2 + 22, baseY - h * 0.9);
     ctx.quadraticCurveTo(x, baseY - h * 0.94, x - w / 2 - 22, baseY - h * 0.9);
     ctx.fill();
+  }
+
+  // ---------- 对手印记 ----------
+  // 一座场地归一个角色，但站上来的对手会留下自己的纹样：
+  // 天上是三枚淡纹，地上是一枚大图腾。同场景换对手，画面就换了一套语言。
+  drawRivalSigil(ctx) {
+    const id = this.rivalId;
+    if (!id) return;
+    const ch = charById(id);
+    const col = (ch && ch.accent) || '#ffffff';
+    ctx.save();
+    // 五枚小纹沿一条斜线散开，像墙上的旧刻痕。尺寸必须小——一大就读成 UI 图标了。
+    const marks = [[W * 0.10, 152, 20], [W * 0.23, 106, 16], [W * 0.47, 74, 18], [W * 0.68, 122, 15], [W * 0.90, 166, 19]];
+    for (let i = 0; i < marks.length; i++) {
+      ctx.globalAlpha = 0.075 + Math.sin(this.t * 0.0009 + i * 2) * 0.018;
+      this.sigilShape(ctx, id, marks[i][0] - this.camX * 0.05, marks[i][1], marks[i][2], col);
+    }
+    // 地面图腾：横向拉扁贴在沙地上，像花纹印进地里。正圆会像盖了个图章。
+    ctx.save();
+    ctx.globalAlpha = 0.10;
+    ctx.translate(W * 0.865 - this.camX * 0.3, GROUND_Y + 56);
+    ctx.scale(2.4, 0.95);
+    this.sigilShape(ctx, id, 0, 0, 44, col);
+    ctx.restore();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  // 每个角色一套几何纹样。全部用弧线/多边形画，比贴图省内存，也不会有缩放毛边。
+  sigilShape(ctx, kind, x, y, r, col) {
+    ctx.save();
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.lineWidth = Math.max(1.3, r * 0.07);
+    ctx.lineCap = 'round';
+    if (kind === 'longying') {
+      // 龙鳞：三层错开的半圆
+      for (let row = -1; row <= 1; row++) {
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.arc(x + k * r * 0.74 + (row % 2 ? r * 0.37 : 0), y + row * r * 0.5, r * 0.4, Math.PI, 0);
+          ctx.stroke();
+        }
+      }
+    } else if (kind === 'tiesha') {
+      // 铁匠的爆裂：实心锤心 + 八向火星
+      ctx.beginPath(); ctx.arc(x, y, r * 0.26, 0, 7); ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r * 0.44, y + Math.sin(a) * r * 0.44);
+        ctx.lineTo(x + Math.cos(a) * r * (i % 2 ? 0.72 : 1.0), y + Math.sin(a) * r * (i % 2 ? 0.72 : 1.0));
+        ctx.stroke();
+      }
+    } else if (kind === 'baihe') {
+      // 鹤羽：中脊 + 两侧羽枝
+      ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke();
+      for (let i = -3; i <= 3; i++) {
+        if (!i) continue;
+        const yy = y + i * r * 0.26;
+        const len = r * (0.62 - Math.abs(i) * 0.085);
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(x, yy);
+          ctx.quadraticCurveTo(x + sgn * len * 0.7, yy - r * 0.1, x + sgn * len, yy + r * 0.2);
+          ctx.stroke();
+        }
+      }
+    } else if (kind === 'zuixian') {
+      // 酒葫芦 + 萦绕的酒气螺旋
+      ctx.beginPath(); ctx.arc(x, y + r * 0.34, r * 0.42, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y - r * 0.42, r * 0.26, 0, 7); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.12, y - r * 0.68); ctx.lineTo(x + r * 0.12, y - r * 0.68);
+      ctx.stroke();
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        for (let a = 0; a < Math.PI * 1.7; a += 0.16) {
+          const rr = r * (0.5 + a * 0.1);
+          const px = x + Math.cos(a + i * 3.1) * rr * 0.9;
+          const py = y - r * 0.9 - a * r * 0.16 + Math.sin(a + i * 3.1) * rr * 0.3;
+          a === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+    } else if (kind === 'xiewei') {
+      // 蝎钩：一道弯钩 + 尾刺三角 + 两道节纹
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.7, y + r * 0.5);
+      ctx.quadraticCurveTo(x - r * 0.2, y - r * 0.2, x + r * 0.45, y - r * 0.1);
+      ctx.quadraticCurveTo(x + r * 1.0, y - r * 0.02, x + r * 0.72, y - r * 0.66);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + r * 0.72, y - r * 0.66);
+      ctx.lineTo(x + r * 0.54, y - r * 0.34);
+      ctx.lineTo(x + r * 0.92, y - r * 0.36);
+      ctx.closePath(); ctx.fill();
+      for (let i = 1; i <= 2; i++) {
+        const px = x - r * 0.7 + i * r * 0.3;
+        ctx.beginPath(); ctx.moveTo(px, y + r * 0.34 - i * r * 0.06); ctx.lineTo(px + r * 0.1, y + r * 0.52 - i * r * 0.06); ctx.stroke();
+      }
+    } else {
+      // 石僧：念珠环 + 中心方孔（不画宗教符号，只留几何）
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * r * 0.86, y + Math.sin(a) * r * 0.86, r * 0.11, 0, 7);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.3, y - r * 0.3); ctx.lineTo(x + r * 0.3, y - r * 0.3);
+      ctx.lineTo(x + r * 0.3, y + r * 0.3); ctx.lineTo(x - r * 0.3, y + r * 0.3);
+      ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, r * 0.14, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 熔炉：砖拱厂房 + 两座高炉的炉口火光 + 铁砧 + 飘火星。
+  // 火的脉动用 sin(t) 直接算，不加额外状态，掉帧也不会错乱。
+  drawForge(ctx, s) {
+    const flick = 0.74 + 0.26 * Math.sin(this.t * 0.0055) * Math.sin(this.t * 0.0012 + 1.3);
+    // 后墙只占下半，上半留给火光映出来的天色。第一版画成大拱，剪影没有轮廓线，
+    // 整片糊成"山丘"，竖砖缝又像一排栏杆——目检一眼就废，全部推掉重画。
+    ctx.fillStyle = s.mid;
+    ctx.fillRect(-60, 300, W + 120, 110);
+    // 砖缝：短横线交替错位，不做贯穿全高的长竖线
+    ctx.strokeStyle = s.deep; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.4;
+    for (let y = 308, row = 0; y < 404; y += 15, row++) {
+      const off = row % 2 ? 24 : 0;
+      for (let x = -60 + off; x < W + 60; x += 48) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 27, y); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    // 木架先画：梁和斜撑是厂房结构，必须在炉子后面。
+    // 顺序反过来，横梁就会把两座炉拦腰切断。
+    ctx.strokeStyle = s.near; ctx.lineCap = 'round'; ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(-16, 296); ctx.lineTo(196, 404); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W + 16, 296); ctx.lineTo(W - 196, 404); ctx.stroke();
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-10, 298); ctx.lineTo(W + 10, 298); ctx.stroke();
+    ctx.globalAlpha = 1;
+    // 两座高炉。深色炉体必须描一圈亮边，否则和同色系的墙粘成一片，
+    // 只剩两个发光洞（第一版就是这样，像两只眼睛）。
+    for (const fx of [W * 0.26, W * 0.72]) {
+      const w = 88, top = 202;
+      const body = () => {
+        ctx.beginPath();
+        ctx.moveTo(fx - w / 2, 406);
+        ctx.lineTo(fx - w / 2 + 6, top + 30);
+        ctx.quadraticCurveTo(fx, top - 26, fx + w / 2 - 6, top + 30);
+        ctx.lineTo(fx + w / 2, 406);
+        ctx.closePath();
+      };
+      ctx.fillStyle = s.near; body(); ctx.fill();
+      // 暗侧：圆柱的体积全靠这一条
+      ctx.fillStyle = s.deep; ctx.globalAlpha = 0.34;
+      ctx.fillRect(fx - w / 2 + 4, top + 26, w * 0.24, 380 - top);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.52; ctx.lineWidth = 2.4;
+      body(); ctx.stroke();
+      ctx.globalAlpha = 1;
+      // 炉口
+      const fy = top + 84;
+      const fg = ctx.createRadialGradient(fx, fy, 2, fx, fy, 56 * flick + 26);
+      fg.addColorStop(0, 'rgba(255,238,196,.98)');
+      fg.addColorStop(0.32, 'rgba(255,146,58,.72)');
+      fg.addColorStop(1, 'transparent');
+      ctx.fillStyle = fg;
+      ctx.beginPath(); ctx.ellipse(fx, fy, 52, 35, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffe7b4';
+      ctx.beginPath(); ctx.ellipse(fx, fy, 17, 9, 0, 0, 7); ctx.fill();
+      // 炉口铁栅：几根竖条，火光才有"从栏杆后面烧出来"的层次
+      ctx.strokeStyle = 'rgba(40,16,12,.72)'; ctx.lineWidth = 3;
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath(); ctx.moveTo(fx + k * 15, fy - 13); ctx.lineTo(fx + k * 15, fy + 13); ctx.stroke();
+      }
+      // 炉顶烟道
+      ctx.fillStyle = s.near;
+      ctx.fillRect(fx - 10, top - 14, 20, 28);
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.42; ctx.lineWidth = 1.8;
+      ctx.strokeRect(fx - 10, top - 14, 20, 28);
+      ctx.globalAlpha = 1;
+    }
+    // 吊链 + 吊钩
+    ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.34; ctx.lineWidth = 1.6;
+    for (const cx of [W * 0.44, W * 0.58]) {
+      const sway = Math.sin(this.t * 0.0011 + cx) * 5;
+      ctx.beginPath(); ctx.moveTo(cx, 298); ctx.lineTo(cx + sway, 338); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + sway, 344, 6, 0, 7); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // 铁砧：落地、带描边，给前景一个"这事正在这儿发生"的锚点
+    ctx.fillStyle = s.near;
+    ctx.beginPath();
+    ctx.moveTo(168, 404); ctx.lineTo(120, 404); ctx.lineTo(126, 380);
+    ctx.lineTo(196, 372); ctx.lineTo(232, 388); ctx.lineTo(186, 404);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.stroke();
+    ctx.globalAlpha = 1;
+    // 火星：向上飘，按索引取模，不存数组
+    ctx.fillStyle = '#ffd08a';
+    for (let i = 0; i < 26; i++) {
+      const seed = i * 97.3;
+      const x = (seed * 1.7) % W;
+      const y = 400 - ((this.t * (0.045 + (i % 5) * 0.012) + seed) % 330);
+      ctx.globalAlpha = 0.18 + 0.5 * Math.max(0, 1 - Math.abs(y - 320) / 260) * flick;
+      ctx.beginPath(); ctx.arc(x + Math.sin(this.t * 0.002 + i) * 6, y, 1.2 + (i % 3) * 0.7, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 雪原：三层雪山 + 冰湖反光 + 松林 + 远处鹤影。整体压得比天空暗，
+  // 人物（墨线淡彩）站在上面才有对比。
+  drawSnow(ctx, s) {
+    const ridges = [
+      { y: 396, amp: 128, step: 230, col: s.far, a: 0.7, ph: 0.6 },
+      { y: 400, amp: 86, step: 150, col: s.mid, a: 0.92, ph: 2.1 }
+    ];
+    for (const L of ridges) {
+      ctx.globalAlpha = L.a; ctx.fillStyle = L.col;
+      ctx.beginPath(); ctx.moveTo(-120, L.y);
+      for (let x = -120; x <= W + 200; x += L.step) {
+        const h = L.amp * (0.6 + 0.4 * Math.sin(x * 0.004 + L.ph));
+        ctx.lineTo(x, L.y - h);
+        ctx.lineTo(x + L.step * 0.5, L.y - h * 0.42);
+      }
+      ctx.lineTo(W + 200, L.y + 30); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 雪原亮带 + 冰面反光（横向高光，读得出"平")
+    const sg = ctx.createLinearGradient(0, 300, 0, 404);
+    sg.addColorStop(0, 'rgba(255,255,255,0)');
+    sg.addColorStop(1, 'rgba(226,245,255,.34)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 300, W, 104);
+    ctx.strokeStyle = s.accent; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 5; i++) {
+      ctx.globalAlpha = 0.12 + i * 0.03;
+      const y = 322 + i * 17;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y + Math.sin(i + this.t * 0.0004) * 3);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // 松林：远层小、淡、贴近地平线；近层大、实。单排等距的树一定像贴纸，
+    // 前后两层一叠，纵深立刻出来。枝条各带一点下垂的弧，别用纯三角。
+    const pine = (x, h, wd, alpha) => {
+      ctx.fillStyle = s.near; ctx.globalAlpha = alpha;
+      ctx.fillRect(x - 2.5, 402 - h * 0.24, 5, h * 0.24);
+      for (let k = 0; k < 3; k++) {
+        const ky = 402 - h + k * h * 0.27;
+        const kw = wd * (1 - k * 0.17);
+        const kb = ky + h * 0.26;
+        ctx.beginPath();
+        ctx.moveTo(x, ky);
+        ctx.quadraticCurveTo(x - kw * 0.55, ky + (kb - ky) * 0.5, x - kw, kb);
+        ctx.quadraticCurveTo(x, kb + 5, x + kw, kb);
+        ctx.quadraticCurveTo(x + kw * 0.55, ky + (kb - ky) * 0.5, x, ky);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    };
+    for (let i = 0; i < 8; i++) {
+      pine(24 + i * 128 + Math.sin(i * 3.1) * 26, 46 + Math.sin(i * 1.3) * 10, 18 + Math.cos(i * 2.2) * 4, 0.42);
+    }
+    for (let i = 0; i < 6; i++) {
+      pine(76 + i * 174 + Math.sin(i * 2.3) * 22, 88 + Math.sin(i * 1.7) * 16, 32 + Math.cos(i * 1.1) * 7, 0.9);
+    }
+    ctx.globalAlpha = 1;
+    // 远处鹤影：几个"V"，慢速横移
+    ctx.strokeStyle = s.accent; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const bx = ((this.t * 0.012 + i * 173) % (W + 160)) - 80;
+      const by = 120 + Math.sin(i * 2.1) * 34 + Math.sin(this.t * 0.001 + i) * 5;
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath();
+      ctx.moveTo(bx - 9, by + 4); ctx.quadraticCurveTo(bx - 4, by - 5, bx, by);
+      ctx.quadraticCurveTo(bx + 4, by - 5, bx + 9, by + 4);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // 飞雪
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 46; i++) {
+      const seed = i * 61.7;
+      const x = ((seed * 3.1 + this.t * (0.02 + (i % 4) * 0.006)) % (W + 40)) - 20;
+      const y = ((seed * 7.3 + this.t * (0.05 + (i % 3) * 0.014)) % 430);
+      ctx.globalAlpha = 0.32 + (i % 5) * 0.08;
+      ctx.beginPath(); ctx.arc(x, y, 1 + (i % 3) * 0.6, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 酒肆：竹林打底（复用竹子）+ 飞檐酒棚 + 酒旗 + 灯笼 + 酒坛。
+  // 复用而不是重画竹竿，省一层绘制开销，画面语言也统一。
+  // 酒肆：竹林打底（复用竹子）+ 两侧酒棚 + 酒旗 + 灯笼 + 酒坛。
+  // 酒棚只放两侧——第一版横贯全屏，一条灰带正好横穿人物腰部，画面直接散架。
+  drawTavern(ctx, s) {
+    this.drawBamboo(ctx, s);
+    for (const side of [-1, 1]) {
+      const x0 = side < 0 ? -20 : W - 260;
+      // 棚顶：起脊的弧，两端下垂
+      ctx.fillStyle = s.near;
+      ctx.beginPath();
+      ctx.moveTo(x0, 232);
+      ctx.quadraticCurveTo(x0 + 132, 186, x0 + 280, 236);
+      ctx.lineTo(x0 + 280, 252); ctx.lineTo(x0, 252);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.38; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x0, 232);
+      ctx.quadraticCurveTo(x0 + 132, 186, x0 + 280, 236);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      // 立柱：压在靠画面中心那一侧，两边对称；棚下再压一条暗部，
+      // 否则棚顶就是一张悬空的纸片
+      const pillar = x0 + (side < 0 ? 244 : 16);
+      ctx.fillStyle = s.near;
+      ctx.fillRect(pillar, 252, 12, 150);
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.34; ctx.lineWidth = 1.8;
+      ctx.strokeRect(pillar, 252, 12, 150);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = s.deep; ctx.globalAlpha = 0.3;
+      ctx.fillRect(x0, 246, 280, 10);
+      ctx.globalAlpha = 1;
+      // 酒旗：斜杆挂一面长旗，旗上画酒葫芦（不写字，避免像 UI 文本）
+      const fx = x0 + 74;
+      const sway = Math.sin(this.t * 0.0016 + side) * 6;
+      ctx.strokeStyle = s.mid; ctx.lineWidth = 4; ctx.globalAlpha = 0.95;
+      ctx.beginPath(); ctx.moveTo(fx, 240); ctx.lineTo(fx + 5, 152); ctx.stroke();
+      ctx.globalAlpha = 0.84;
+      ctx.fillStyle = '#b34a5e';
+      ctx.beginPath();
+      ctx.moveTo(fx + 5, 158);
+      ctx.quadraticCurveTo(fx + 36 + sway, 168, fx + 32 + sway, 202);
+      ctx.quadraticCurveTo(fx + 28 + sway, 228, fx + 5, 222);
+      ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 0.92;
+      this.sigilShape(ctx, 'zuixian', fx + 19 + sway * 0.6, 192, 12, '#ffe9c8');
+      ctx.globalAlpha = 1;
+    }
+    // 灯笼：挂在两侧棚沿下方，不压人物
+    for (const [lx, i] of [[84, 0], [176, 1], [W - 216, 2], [W - 124, 3]]) {
+      const sway = Math.sin(this.t * 0.0018 + i * 1.4) * 5;
+      const y = 268 + Math.sin(i * 1.1) * 6;
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.3; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(lx, 252); ctx.lineTo(lx + sway, y - 12); ctx.stroke();
+      const lg = ctx.createRadialGradient(lx + sway, y, 2, lx + sway, y, 36);
+      lg.addColorStop(0, 'rgba(255,188,120,.9)'); lg.addColorStop(1, 'transparent');
+      ctx.fillStyle = lg; ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(lx + sway, y, 36, 0, 7); ctx.fill();
+      ctx.fillStyle = '#d8544a';
+      ctx.beginPath(); ctx.ellipse(lx + sway, y, 9, 12, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffdf9a';
+      ctx.fillRect(lx + sway - 1.5, y - 14, 3, 3);
+      ctx.globalAlpha = 1;
+    }
+    // 酒坛：贴地放几个，暗示这儿刚有人喝过
+    for (const [bx, br] of [[196, 16], [236, 12], [W - 214, 17]]) {
+      ctx.fillStyle = s.near; ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(bx - br * 0.62, 402);
+      ctx.quadraticCurveTo(bx - br, 402 - br * 1.4, bx - br * 0.3, 402 - br * 2.0);
+      ctx.lineTo(bx + br * 0.3, 402 - br * 2.0);
+      ctx.quadraticCurveTo(bx + br, 402 - br * 1.4, bx + br * 0.62, 402);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = s.accent; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(bx - br * 0.7, 402 - br * 1.05); ctx.lineTo(bx + br * 0.7, 402 - br * 1.05); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // 沙丘：连续的沙脊曲线 + 枯树 + 残碑 + 热浪。天光偏橙，地面压暗。
+  drawDesert(ctx, s) {
+    // 沙丘：两三条不等距的大弧叠出前后脊线。第一版是等宽波浪循环，
+    // 看着像地毯上的花边，完全不像沙丘。
+    const dunes = [
+      { base: 356, pts: [[-100, 46], [180, 126], [520, 58], [820, 130], [1150, 48]], col: s.far, a: 0.62 },
+      { base: 388, pts: [[-100, 12], [240, 94], [610, 32], [900, 102], [1180, 18]], col: s.mid, a: 0.88 }
+    ];
+    for (const L of dunes) {
+      ctx.globalAlpha = L.a; ctx.fillStyle = L.col;
+      ctx.beginPath(); ctx.moveTo(-120, 410);
+      ctx.lineTo(L.pts[0][0], L.base - L.pts[0][1]);
+      for (let i = 1; i < L.pts.length; i++) {
+        const px = L.pts[i - 1][0], ph = L.pts[i - 1][1];
+        const cx2 = L.pts[i][0], ch = L.pts[i][1];
+        ctx.quadraticCurveTo((px + cx2) / 2, L.base - Math.max(ph, ch) - 30, cx2, L.base - ch);
+      }
+      ctx.lineTo(W + 200, 410); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 迎光面：脊线上方压一层亮，沙丘的体积才立得住
+    ctx.globalAlpha = 0.16; ctx.strokeStyle = s.accent; ctx.lineWidth = 3;
+    for (const L of [dunes[1]]) {
+      ctx.beginPath();
+      ctx.moveTo(L.pts[0][0], L.base - L.pts[0][1] - 3);
+      for (let i = 1; i < L.pts.length; i++) {
+        const px = L.pts[i - 1][0], ph = L.pts[i - 1][1];
+        const cx2 = L.pts[i][0], ch = L.pts[i][1];
+        ctx.quadraticCurveTo((px + cx2) / 2, L.base - Math.max(ph, ch) - 33, cx2, L.base - ch - 3);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // 枯树：主干带弯，三级分枝，末端再分小叉。三根直线的版本像插在地上的棍子。
+    for (const [tx, sc] of [[152, 1], [W - 182, 0.8]]) {
+      ctx.strokeStyle = s.near; ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = 7 * sc;
+      ctx.beginPath(); ctx.moveTo(tx, 402); ctx.quadraticCurveTo(tx - 8 * sc, 340, tx + 6 * sc, 292); ctx.stroke();
+      const tips = [[-34, -30, 0.9], [30, -38, 1.0], [-12, -60, 0.75], [18, -70, 0.6]];
+      for (const [dx, dy, k] of tips) {
+        const bx = tx + 4 * sc, by = 296 + dy * 0.55;
+        const ex = bx + dx * sc * k, ey = by + dy * sc * k;
+        ctx.lineWidth = 3.6 * sc * k;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.quadraticCurveTo(bx + dx * 0.55 * sc, by + dy * 0.35 * sc, ex, ey);
+        ctx.stroke();
+        // 末端小叉：枯枝的"碎"感全靠这两笔
+        ctx.lineWidth = 1.9 * sc * k;
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex + sgn * 9 * sc, ey - 7 * sc);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    // 残碑
+    ctx.fillStyle = s.mid; ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 - 26, 402); ctx.lineTo(W * 0.5 - 22, 330);
+    ctx.quadraticCurveTo(W * 0.5, 318, W * 0.5 + 22, 330);
+    ctx.lineTo(W * 0.5 + 26, 402); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    // 热浪：地面附近横向波纹，很淡
+    ctx.strokeStyle = s.accent; ctx.lineWidth = 1.4;
+    for (let i = 0; i < 4; i++) {
+      ctx.globalAlpha = 0.07;
+      const y = 356 + i * 11;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 24) {
+        const yy = y + Math.sin(x * 0.02 + this.t * 0.003 + i) * 2.4;
+        x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // 风沙
+    ctx.fillStyle = s.accent;
+    for (let i = 0; i < 30; i++) {
+      const seed = i * 43.1;
+      const x = ((seed * 5.3 + this.t * (0.09 + (i % 4) * 0.02)) % (W + 80)) - 40;
+      const y = 250 + ((seed * 3.7 + this.t * 0.01) % 160);
+      ctx.globalAlpha = 0.10 + (i % 4) * 0.03;
+      ctx.fillRect(x, y, 10 + (i % 3) * 5, 1.2);
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawTemple(ctx, s) {
@@ -672,15 +1212,15 @@ export class Renderer {
         ctx.moveTo(x, 402);
         ctx.quadraticCurveTo(x + sway * 0.5, (402 + topY) / 2, x + sway, topY);
         ctx.stroke();
-        // 竹节
-        ctx.lineWidth = Math.max(1, L.w * 0.28);
+        // 竹节：细、短。画太粗太长会像一排梯子横档
+        ctx.lineWidth = Math.max(1, L.w * 0.18);
         for (let y = topY + 34; y < 396; y += 56) {
           const t = (y - topY) / (402 - topY);
           const nx = x + sway * (1 - t);
-          ctx.beginPath(); ctx.moveTo(nx - L.w * 0.9, y); ctx.lineTo(nx + L.w * 0.9, y); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(nx - L.w * 0.55, y); ctx.lineTo(nx + L.w * 0.55, y); ctx.stroke();
         }
-        // 叶簇
-        for (let y = topY + 26; y < topY + 170; y += 44) {
+        // 叶簇：一直铺到接近地面，否则中下段是光杆，看着像插了根木棍
+        for (let y = topY + 24; y < topY + 250; y += 38) {
           const nx = x + sway * 0.6;
           const base = Math.sin(x * 0.3 + y * 0.1) * 0.6;
           this.leaf(ctx, nx, y, 26 + L.w * 1.6, -0.9 + base, 5);
@@ -1397,10 +1937,13 @@ export class Renderer {
     ctx.font = 'bold 11px "Microsoft YaHei",sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('ROUND ' + (Number(s.r) || 1), cx, cy + R + 16);
-    // 舞台名
-    ctx.fillStyle = 'rgba(255,255,255,.28)';
+    // 舞台名：中文在前，玩家一眼知道这局在哪打。
+    // 浅色场景必须用深字，白字在雪原/酒肆上等于隐身（实测 alpha .28 的白色完全看不见）
+    const st = STAGES[this.stageIndex] || STAGES[0];
+    const dark = st.id !== 'night' && st.id !== 'forge';
+    ctx.fillStyle = dark ? 'rgba(38,20,32,.62)' : 'rgba(255,255,255,.42)';
     ctx.font = '10px "Microsoft YaHei",sans-serif';
-    ctx.fillText((STAGES[this.stageIndex] || STAGES[0]).name.toUpperCase(), cx, cy + R + 30);
+    ctx.fillText((st.cn ? st.cn + ' · ' : '') + st.name.toUpperCase(), cx, cy + R + 30);
   }
 
   // ---------- 超必杀斜切特写 ----------

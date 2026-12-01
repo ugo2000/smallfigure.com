@@ -10,10 +10,92 @@
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // 三个舞台各用一套五声音阶与节奏，听感上分得开
-const STAGE_MUSIC = [
-  { root: 146.83, scale: [0, 2, 4, 7, 9], bpm: 128, leadWave: 'triangle', drive: 0.9 },  // D 宫 · 晨钟
-  { root: 130.81, scale: [0, 3, 5, 7, 10], bpm: 122, leadWave: 'sine', drive: 0.7 },     // C 羽 · 竹林
-  { root: 110.00, scale: [0, 2, 3, 7, 8], bpm: 140, leadWave: 'sawtooth', drive: 1.0 }   // A 小调 · 夜擂
+// 六首配乐，一座主场一首。不是"同一段换个音高"——每首的鼓型、低音走向、
+// 旋律骨架、主奏音色、特色乐器都是单独写的，听两小节就知道换地方了。
+export const STAGE_MUSIC = [
+  {
+    id: 'temple', root: 146.83, scale: [0, 2, 4, 7, 9], bpm: 128,
+    leadKind: 'pluck', leadWave: 'triangle', padGain: 0.09,
+    drums: { kick: [0, 6, 8, 14], snare: [4, 12], hatOn: 2, hatAccent: [0, 4, 8, 12] },
+    bassPat: [0, null, null, 4, null, 0, null, 2, 0, null, 3, null, 4, null, null, 2],
+    leadPat: [
+      [0, 0, 2, null, 4, null, 2, 0, 3, null, 2, null, 0, null, null, null],
+      [4, null, 3, 2, null, 0, null, 2, 4, null, 6, null, 4, 2, null, null],
+      [0, null, 0, 3, null, 4, null, 2, null, 0, null, 2, 3, null, 2, null],
+      [4, null, 6, null, 4, 3, null, 2, 0, null, 2, null, 4, null, null, null]
+    ],
+    extra: { kind: 'bell', steps: [0], barEvery: 2 }
+  },
+  {
+    // 铁砂的主场：慢、重、铁味。鼓点故意留空一拍，让铁砧声单独露出来
+    id: 'forge', root: 164.81, scale: [0, 3, 5, 7, 10], bpm: 106,
+    leadKind: 'brass', leadWave: 'square', padGain: 0.11,
+    drums: { kick: [0, 3, 8, 10, 14], snare: [4, 12], hatOn: 4, hatAccent: [2, 6, 12] },
+    bassPat: [0, null, 0, null, 4, null, null, null, 0, null, 0, null, 3, null, 4, null],
+    leadPat: [
+      [0, null, null, null, 4, null, 3, null, null, null, 2, null, 0, null, null, null],
+      [0, null, null, 2, null, null, 4, null, null, null, 3, null, null, 2, null, null],
+      [0, null, null, null, 4, null, null, 5, null, null, 4, null, 3, null, null, null],
+      [0, null, 2, null, 4, null, 5, null, 4, null, 3, null, 2, null, 0, null]
+    ],
+    extra: { kind: 'anvil', steps: [2, 7, 11], barEvery: 1 }
+  },
+  {
+    // 白鹤：留白最多的那首。鼓几乎不落，靠笛子的长音和雪一样薄的铺底撑住
+    id: 'snow', root: 196.00, scale: [0, 2, 4, 7, 11], bpm: 92,
+    leadKind: 'flute', leadWave: 'sine', padGain: 0.10,
+    drums: { kick: [0, 8], snare: [], hatOn: 4, hatAccent: [0] },
+    bassPat: [0, null, null, null, null, null, null, null, 4, null, null, null, null, null, null, null],
+    leadPat: [
+      [0, null, null, null, null, null, 4, null, null, null, null, null, 2, null, null, null],
+      [2, null, null, null, 4, null, null, null, null, null, 5, null, null, null, null, null],
+      [0, null, null, null, null, null, null, null, 4, null, null, null, null, null, 2, null],
+      [5, null, null, null, 4, null, null, null, 2, null, null, null, 0, null, null, null]
+    ],
+    extra: { kind: 'ice', steps: [6, 14], barEvery: 2 }
+  },
+  {
+    // 醉仙的酒肆：6/8 味儿的摇摆，切分密，拨弦往前赶，配上酒盏碰响
+    id: 'tavern', root: 110.00, scale: [0, 2, 5, 7, 9], bpm: 138, swing: 0.17,
+    leadKind: 'pluck', leadWave: 'triangle', padGain: 0.07,
+    drums: { kick: [0, 6, 10, 12], snare: [4, 12], hatOn: 2, hatAccent: [0, 3, 8, 11] },
+    bassPat: [0, null, 4, null, 0, null, 2, 4, 0, null, 4, null, 3, 2, null, 4],
+    leadPat: [
+      [0, 2, null, 4, null, 2, 3, null, 4, null, 2, 0, null, 2, null, 4],
+      [4, null, 3, 4, null, 2, null, 0, 2, 3, null, 4, null, 5, 4, null],
+      [0, 2, 4, null, 3, null, 2, 3, 4, null, 5, null, 4, 2, null, 0],
+      [5, null, 4, 3, null, 2, 0, null, 2, null, 3, 4, null, 2, 0, null]
+    ],
+    extra: { kind: 'clink', steps: [6, 14], barEvery: 2 }
+  },
+  {
+    // 蝎尾的沙丘：小二度在那支旋律里反复出现，那种"酸"就是异域感
+    id: 'desert', root: 174.61, scale: [0, 1, 5, 7, 8], bpm: 116,
+    leadKind: 'pluck', leadWave: 'sawtooth', padGain: 0.075,
+    drums: { kick: [0, 4, 8, 12], snare: [6, 14], hatOn: 2, hatAccent: [0, 2, 8, 10] },
+    bassPat: [0, null, null, 0, null, null, 4, null, 0, null, null, 0, 3, null, 2, null],
+    leadPat: [
+      [0, null, 1, null, 0, null, null, 4, null, 1, null, 0, null, null, null, null],
+      [0, null, 1, null, 2, null, 1, null, 0, null, null, null, 4, null, null, null],
+      [0, 1, null, 2, null, 1, 0, null, null, 1, null, 2, null, 3, null, null],
+      [4, null, 3, null, 2, null, 1, null, 0, null, null, 1, 0, null, null, null]
+    ],
+    extra: { kind: 'tin', steps: [3, 11], barEvery: 2 }
+  },
+  {
+    // 石僧的夜擂：最快、最紧的一首。战鼓从头压到尾，saw 主奏往上顶
+    id: 'night', root: 110.00, scale: [0, 2, 3, 7, 8], bpm: 148,
+    leadKind: 'saw', leadWave: 'sawtooth', padGain: 0.10,
+    drums: { kick: [0, 4, 6, 8, 12, 14], snare: [4, 12], hatOn: 1, hatAccent: [0, 2, 6, 10, 14] },
+    bassPat: [0, null, 0, null, 0, 4, null, 0, 0, null, 0, null, 3, null, 4, null],
+    leadPat: [
+      [0, null, 2, null, 3, null, 2, 0, 4, null, 3, null, 2, null, 0, null],
+      [4, 3, null, 2, null, 0, null, 2, 3, null, 4, null, 5, null, 4, 3],
+      [0, null, 0, 2, null, 3, null, 4, null, 2, null, 0, null, 2, 3, null],
+      [5, null, 4, null, 3, 4, null, 2, 3, null, 2, null, 0, 2, null, 0]
+    ],
+    extra: { kind: 'gong', steps: [0], barEvery: 4 }
+  }
 ];
 
 // ---------------------------------------------------------------------------
@@ -73,14 +155,19 @@ const FINAL_V = {
   IONG: ['i', 'o']
 };
 
-// 每个角色的声线：基频（低=厚重，高=清亮）、共振峰缩放（小=口腔大）、粗糙度
+// 每个角色的声线。只改音高会听起来像"同一个人换了速度"，所以这里拆成一组参数：
+//   f0   基频（低=厚重，高=清亮）      fm   共振峰缩放（小=口腔大、听着壮）
+//   rough 粗糙度（声带摩擦）            rate 语速（<1 拖长，>1 赶）
+//   breath 气声量（高手轻功型气声多）    vib  颤音速率
+//   growl 低八度方波比重（厚嗓子的"喉音"）
+//   vow  起手元音（口型习惯）            tail 句尾滑向（>1 往上挑，<1 往下沉）
 const CHAR_VOICE = {
-  longying: { f0: 142, fm: 1.00, rough: 0.10 },
-  tiesha:   { f0: 108, fm: 0.90, rough: 0.28 },
-  baihe:    { f0: 186, fm: 1.14, rough: 0.06 },
-  zuixian:  { f0: 128, fm: 1.02, rough: 0.22 },
-  xiewei:   { f0: 160, fm: 1.07, rough: 0.12 },
-  shiseng:  { f0: 98,  fm: 0.87, rough: 0.32 }
+  longying: { f0: 142, fm: 1.00, rough: 0.10, rate: 1.00, breath: 0.9, vib: 5.4, growl: 0.22, vow: 'e', tail: 0.82 },
+  tiesha:   { f0: 104, fm: 0.88, rough: 0.34, rate: 0.84, breath: 0.6, vib: 4.6, growl: 0.44, vow: 'o', tail: 0.74 },
+  baihe:    { f0: 196, fm: 1.18, rough: 0.05, rate: 1.12, breath: 1.9, vib: 6.2, growl: 0.12, vow: 'i', tail: 1.16 },
+  zuixian:  { f0: 126, fm: 1.03, rough: 0.22, rate: 0.90, breath: 1.3, vib: 6.9, growl: 0.26, vow: 'a', tail: 0.54 },
+  xiewei:   { f0: 168, fm: 1.08, rough: 0.16, rate: 1.06, breath: 1.1, vib: 5.8, growl: 0.18, vow: 'e', tail: 1.10 },
+  shiseng:  { f0: 90,  fm: 0.84, rough: 0.42, rate: 0.74, breath: 0.5, vib: 4.2, growl: 0.54, vow: 'o', tail: 0.68 }
 };
 
 // 招名拼音。不靠字典，直接写死——二十来个招名，硬编码比引入拼音库划算得多。
@@ -361,12 +448,12 @@ export class AudioEngine {
     osc2.type = 'square';
     osc2.frequency.setValueAtTime(f0a * 0.5, t);
     osc2.frequency.exponentialRampToValueAtTime(f0b * 0.5, t + dur);
-    const g2 = ctx.createGain(); g2.gain.value = 0.22;
+    const g2 = ctx.createGain(); g2.gain.value = v.growl == null ? 0.22 : v.growl;
     osc2.connect(g2); g2.connect(src);
 
-    // 颤音：喊到最后嗓子会抖
+    // 颤音：喊到最后嗓子会抖。抖得多快也是一个人的特征——石僧稳，醉仙晃。
     const vib = ctx.createOscillator();
-    vib.frequency.value = 5.2 + Math.random() * 1.6;
+    vib.frequency.value = (v.vib || 5.4) + Math.random() * 1.2;
     const vibG = ctx.createGain(); vibG.gain.value = f0a * 0.02;
     vib.connect(vibG); vibG.connect(osc.frequency);
 
@@ -375,7 +462,7 @@ export class AudioEngine {
     br.buffer = this.noiseBuf;
     const brf = ctx.createBiquadFilter();
     brf.type = 'bandpass'; brf.frequency.value = 1700; brf.Q.value = 0.6;
-    const brg = ctx.createGain(); brg.gain.value = 0.05 + v.rough * 0.22;
+    const brg = ctx.createGain(); brg.gain.value = (0.05 + v.rough * 0.2) * (v.breath == null ? 1 : v.breath);
     br.connect(brf); brf.connect(brg); brg.connect(src);
 
     // 三个共振峰
@@ -415,12 +502,14 @@ export class AudioEngine {
       const { ini, fin } = splitPinyin(words[i]);
       const vs = FINAL_V[fin] || FINAL_V.a;
       const last = i === words.length - 1;
-      const base = (last ? 0.19 : 0.125) * (o.slow || 1);
+      // 语速按角色走：石僧一个字一个字往外吐，白鹤一句赶着喊完
+      const base = (last ? 0.19 : 0.125) * (o.slow || 1) / (v.rate || 1);
       this._onset(at, ini, v, dest, 0.8);
       this._syllable(at + 0.014, {
         v: vs[0], v2: vs[1] || vs[0], dur: base - 0.008,
         tone: last ? 0.90 : 1.08,
-        fall: last ? 0.70 : 0.93
+        // 句尾方向也是性格：白鹤往上挑，石僧/醉仙往下沉
+        fall: last ? (v.tail == null ? 0.70 : v.tail) : 0.93
       }, v, dest, 1);
       at += base * 0.93;
     }
@@ -448,14 +537,16 @@ export class AudioEngine {
     if (kind === 'light') {
       const g = this.ctx.createGain(); g.gain.value = 0.40 * vol; g.connect(d);
       this._onset(t, 'h', v, g, 0.6);
-      this._syllable(t + 0.02, { v: 'e', v2: 'i', dur: 0.13, tone: 1.20, fall: 0.86 }, v, g);
+      // 起手元音跟着口型走：铁砂/石僧是"喝"，白鹤/龙影是"嘿"
+      this._syllable(t + 0.02, { v: v.vow || 'e', v2: v.vow === 'i' ? 'e' : 'i', dur: 0.13, tone: 1.20, fall: 0.86 }, v, g);
     } else if (kind === 'heavy') {
       const g = this.ctx.createGain(); g.gain.value = 0.62 * vol; g.connect(d);
       this._onset(t, 'h', v, g, 0.9);
-      this._syllable(t + 0.02, { v: 'a', v2: 'a', dur: 0.24, tone: 1.22, fall: 0.66 }, v, g);
+      // 重击一定是张口的大元音，收在低处——只有频率低的人才压得住这一声
+      this._syllable(t + 0.02, { v: v.vow === 'i' ? 'a' : (v.vow || 'a'), v2: 'a', dur: 0.24, tone: 1.22, fall: 0.66 }, v, g);
     } else if (kind === 'hurt') {
       const g = this.ctx.createGain(); g.gain.value = 0.58 * vol; g.connect(d);
-      this._syllable(t, { v: 'e', v2: 'a', dur: 0.22, tone: 1.05, fall: 0.55 }, v, g);
+      this._syllable(t, { v: 'e', v2: v.vow || 'a', dur: 0.22, tone: 1.05, fall: 0.55 }, v, g);
       this._noise(t, 0.16, { filter: 'bandpass', f0: 640, f1: 320, q: 1.4, gain: 0.12 * vol, dest: g });
     } else if (kind === 'special') {
       const py = MOVE_PY[o.name];
@@ -476,11 +567,11 @@ export class AudioEngine {
     } else if (kind === 'win') {
       const g = this.ctx.createGain(); g.gain.value = 0.85 * vol; g.connect(d);
       this._onset(t, 'h', v, g, 1);
-      this._syllable(t + 0.02, { v: 'a', v2: 'i', dur: 0.36, tone: 1.12, fall: 1.25 }, v, g);
+      this._syllable(t + 0.02, { v: v.vow === 'o' ? 'a' : (v.vow || 'a'), v2: 'i', dur: 0.36, tone: 1.12, fall: 1.25 }, v, g);
     } else if (kind === 'fight') {
       const g = this.ctx.createGain(); g.gain.value = 0.95 * vol; g.connect(d);
       this._onset(t, 'f', v, g, 1.1);
-      this._syllable(t + 0.04, { v: 'a', v2: 'i', dur: 0.34, tone: 1.06, fall: 0.74 }, v, g);
+      this._syllable(t + 0.04, { v: v.vow === 'i' ? 'e' : (v.vow || 'a'), v2: 'i', dur: 0.34, tone: 1.06, fall: 0.74 }, v, g);
       this._noise(t + 0.33, 0.05, { filter: 'highpass', f0: 2800, gain: 0.24 * vol, dest: g });
     } else if (kind === 'dodge') {
       const g = this.ctx.createGain(); g.gain.value = 0.55 * vol; g.connect(d);
@@ -672,50 +763,110 @@ export class AudioEngine {
     }
   }
 
-  _step(s, t) {
+  _step(s, t0) {
     const m = this.musicDef;
     const i = s % 16;
-    const bar = Math.floor(s / 16) % 4;
+    const barIdx = Math.floor(s / 16);
+    const bar = barIdx % 4;
     const inten = this.intensity;
+    // swing：奇数十六分往后拖一点，同一段谱子就"摇"起来了（酒肆那首用）
+    const t = t0 + (m.swing && (s % 2) ? this.stepDur * m.swing : 0);
     const bassRoot = m.root / 2;
+    const D = m.drums || {};
 
-    // 鼓组
-    const kicks = (bar % 2 === 0) ? [0, 6, 8, 14] : [0, 6, 10, 14];
-    if (kicks.indexOf(i) >= 0) this._kick(t, 1);
-    if (i === 4 || i === 12) this._snare(t, 0.9);
-    if (i === 15 && bar % 2 === 1) this._snare(t + this.stepDur * 0.5, 0.5);
-    if (i % 2 === 0) this._hat(t, i % 4 === 0 ? 0.16 : 0.09);
-    if (inten >= 2 && i % 2 === 1) this._hat(t, 0.07);
+    // 鼓组：每首自己一套型，不再共用同一个 pattern
+    if ((D.kick || []).indexOf(i) >= 0) this._kick(t, 1);
+    if ((D.snare || []).indexOf(i) >= 0) this._snare(t, 0.9);
+    if (i === 15 && bar % 2 === 1 && (D.snare || []).length) this._snare(t + this.stepDur * 0.5, 0.45);
+    if (D.hatOn && i % D.hatOn === 0) this._hat(t, (D.hatAccent || []).indexOf(i) >= 0 ? 0.16 : 0.085);
+    if (inten >= 2 && D.hatOn) this._hat(t + this.stepDur * 0.5, 0.06);
 
     // 低音：走根音-五度-八度的律动
-    const bassPat = [0, null, null, 4, null, 0, null, 2, 0, null, 3, null, 4, null, null, 2];
-    const bd = bassPat[i];
+    const bd = m.bassPat[i];
     if (bd != null) {
       const semi = m.scale[bd % m.scale.length] + (bd >= m.scale.length ? 12 : 0);
       const f = bassRoot * Math.pow(2, semi / 12) * (inten >= 2 ? 2 : 1);
       this._bass(t, f, this.stepDur * 1.6, 0.5);
     }
 
-    // 主旋律：古筝/笛子式的拨弦，八分音符为主
-    const leadPat = [
-      [0, 0, 2, null, 4, null, 2, 0, 3, null, 2, null, 0, null, null, null],
-      [4, null, 3, 2, null, 0, null, 2, 4, null, 6, null, 4, 2, null, null],
-      [0, null, 0, 3, null, 4, null, 2, null, 0, null, 2, 3, null, 2, null],
-      [4, null, 6, null, 4, 3, null, 2, 0, null, 2, null, 4, null, null, null]
-    ][bar];
-    const ld = leadPat[i];
+    // 主奏：音色由 leadKind 决定（拨弦 / 笛 / 铜管 / 锯齿）
+    const leadRow = m.leadPat[bar] || [];
+    const ld = leadRow[i];
     if (ld != null) {
       const semi = m.scale[ld % m.scale.length] + (ld >= m.scale.length ? 12 : 0);
       const f = m.root * Math.pow(2, semi / 12) * 2;
-      this._pluck(t, f, m.leadWave);
+      const kind = m.leadKind || 'pluck';
+      if (kind === 'flute') this._flute(t, f, this.stepDur * 2.6, 0.115);
+      else if (kind === 'brass') this._brass(t, f, 0.12);
+      else if (kind === 'saw') this._sawLead(t, f, 0.1);
+      else this._pluck(t, f, m.leadWave);
     }
 
     // 长音铺底：每两小节换一次，避免整段只有点状音符
     if (i === 0 && bar % 2 === 0) {
       const f = m.root * Math.pow(2, (m.scale[bar] || 0) / 12);
-      this._pad(t, f, this.stepDur * 30, 0.09);
-      this._pad(t, f * 1.5, this.stepDur * 30, 0.05);
+      this._pad(t, f, this.stepDur * 30, (m.padGain || 0.09));
+      this._pad(t, f * 1.5, this.stepDur * 30, (m.padGain || 0.09) * 0.55);
     }
+
+    // 特色乐器：钟 / 铁砧 / 酒盏 / 小铃 / 锣
+    const ex = m.extra;
+    if (ex && barIdx % (ex.barEvery || 1) === 0 && ex.steps.indexOf(i) >= 0) {
+      if (ex.kind === 'bell') this._bell(t, m.root * 0.5, 0.15);
+      else if (ex.kind === 'anvil') this._anvil(t, 0.3);
+      else if (ex.kind === 'ice') this._bell(t, m.root * 3, 0.05);
+      else if (ex.kind === 'clink') this._clink(t, 0.15);
+      else if (ex.kind === 'tin') this._bell(t, m.root * 4, 0.038);
+      else if (ex.kind === 'gong') this._gong(t, 0.14);
+    }
+  }
+
+  // 钟 / 磬：非谐和泛音列（1、2.76、5.4 倍），这是金属被敲响的物理特征
+  _bell(t, f, g) {
+    const d = this._dest(0, 0.42, this.music);
+    for (const [mul, amp] of [[1, 1], [2.76, 0.42], [5.4, 0.2], [8.93, 0.09]]) {
+      this._tone(t, { type: 'sine', f0: f * mul, dur: Math.max(0.3, 1.3 - mul * 0.06), gain: g * amp, atk: 0.002, dest: d });
+    }
+  }
+  // 铁砧：高频金属噪声 + 两个非整数泛音，短促、硬
+  _anvil(t, g) {
+    const d = this._dest(0, 0.2, this.music);
+    this._noise(t, 0.05, { filter: 'bandpass', f0: 3400, f1: 2100, q: 2.2, gain: g * 1.6, dest: d });
+    this._tone(t, { type: 'sine', f0: 1180, f1: 880, dur: 0.17, gain: g * 0.34, dest: d });
+    this._tone(t, { type: 'sine', f0: 1740, f1: 1320, dur: 0.1, gain: g * 0.18, dest: d });
+  }
+  // 笛：气声打头 + 正弦长音 + 高八度轻微泛音
+  _flute(t, f, dur, g) {
+    const d = this._dest(0, 0.3, this.music);
+    this._noise(t, dur * 0.45, { filter: 'bandpass', f0: f * 2, q: 1.5, gain: g * 0.45, atk: dur * 0.2, dest: d });
+    this._tone(t, { type: 'sine', f0: f, dur, gain: g, atk: dur * 0.16, dest: d });
+    this._tone(t, { type: 'triangle', f0: f * 2.01, dur: dur * 0.7, gain: g * 0.14, atk: dur * 0.22, dest: d });
+  }
+  // 铜管式的短音：方波 + 低八度，硬起音
+  _brass(t, f, g) {
+    const d = this._dest(0, 0.16, this.music);
+    this._tone(t, { type: 'square', f0: f, dur: 0.22, gain: g * 0.5, atk: 0.008, lp: 1600, lp1: 900, dest: d });
+    this._tone(t, { type: 'sawtooth', f0: f / 2, dur: 0.2, gain: g * 0.3, atk: 0.01, lp: 700, dest: d });
+  }
+  // 夜擂的锯齿主奏：亮、顶，但用低通压掉刺耳的边
+  _sawLead(t, f, g) {
+    const d = this._dest(0, 0.2, this.music);
+    this._tone(t, { type: 'sawtooth', f0: f, dur: 0.3, gain: g * 0.6, atk: 0.006, lp: 2600, lp1: 1500, dest: d });
+    this._tone(t, { type: 'square', f0: f * 1.005, dur: 0.22, gain: g * 0.18, atk: 0.006, lp: 2000, dest: d });
+  }
+  // 酒盏相碰：极短的高频"叮"
+  _clink(t, g) {
+    const d = this._dest(0, 0.22, this.music);
+    this._tone(t, { type: 'sine', f0: 2650, dur: 0.18, gain: g * 0.5, dest: d });
+    this._tone(t, { type: 'sine', f0: 3950, dur: 0.12, gain: g * 0.24, dest: d });
+    this._noise(t, 0.018, { filter: 'highpass', f0: 6200, gain: g * 0.35, dest: d });
+  }
+  // 锣：低频噪声轰鸣 + 长衰减，用在决胜局的段落开头
+  _gong(t, g) {
+    const d = this._dest(0, 0.5, this.music);
+    this._noise(t, 1.6, { filter: 'bandpass', f0: 230, f1: 120, q: 0.8, gain: g * 0.85, atk: 0.012, dest: d });
+    this._tone(t, { type: 'sine', f0: 92, dur: 1.8, gain: g * 0.45, atk: 0.008, dest: d });
+    this._tone(t, { type: 'sine', f0: 247, dur: 1.1, gain: g * 0.18, atk: 0.012, dest: d });
   }
 
   _kick(t, g) {

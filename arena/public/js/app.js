@@ -1,5 +1,5 @@
 import { CHARACTERS, BTN, ACTIONS, charById } from '../shared/consts.js';import { FightEngine } from '../shared/engine.js';
-import { Renderer } from './render.js';
+import { Renderer, stageFor } from './render.js';
 import { AudioEngine } from './audio.js';
 import { InputManager, keyLabel } from './input.js';
 
@@ -38,7 +38,9 @@ const state = {
   matchDeadline: 0,
   botTried: false,
   enterTimer: null,
-  quitIntent: false
+  quitIntent: false,
+  chars: null,        // 本局双方角色，场景与配乐都从这里推
+  stageRound: -1      // 已经为第几回合选过场了
 };
 
 const audio = new AudioEngine();
@@ -510,7 +512,13 @@ function onNet(m) {
     requestAnimationFrame(fitCanvas);
     state.localEngine = new FightEngine(m.chars[0], m.chars[1], 12345);
     state.latestSnap = null; state.targetSnap = null;
-    renderer.setStage((state.code.charCodeAt(0) + state.code.charCodeAt(1)) % 3);
+    state.chars = m.chars;
+    state.stageRound = 1;   // 引擎的 round 从 1 开始，这里跟着走，别再减一次
+    // 场地不再按房间号乱算：每个角色有自己的主场，第一局打在 P1 的主场。
+    // stageFor 是纯函数（只吃 chars + 回合，0 基），所以两端算出来必定是同一座。
+    renderer.setStage(stageFor(m.chars[0], m.chars[1], 0));
+    // 对手印记：本端看的是"对面那位"，换个对手，天上的纹样和地上的图腾跟着换
+    renderer.setRival(m.chars[state.side === 1 ? 0 : 1]);
     // 只预热参战双方：开场 intro 那一秒正好把帧图烘好，出第一拳时不会缺姿势
     try { renderer.prewarm([m.chars[0], m.chars[1]]); } catch (e) { /* 预热失败不影响对战 */ }
     audio.startBGM(renderer.stageIndex);
@@ -519,6 +527,16 @@ function onNet(m) {
     state.ackTick = m.n;
     state.latestSnap = m.s;
     window.__snap = m.s;
+    // 新回合开场换场：同一对角色打三局，场地和配乐也跟着换一套。
+    // 引擎的 round 从 1 开始，stageFor 收的是 0 基回合号，所以要减一。
+    if (m.s && m.s.phase === 'intro' && m.s.r !== state.stageRound && state.chars) {
+      state.stageRound = m.s.r;
+      const si = stageFor(state.chars[0], state.chars[1], m.s.r - 1);
+      if (si !== renderer.stageIndex) {
+        renderer.setStage(si);
+        audio.startBGM(si);
+      }
+    }
     renderer.handleEvents(m.ev || []);
     // 立体声定位：谁在左边，声音就从左边来。格斗游戏的打击音没有声像会很"平"。
     const panFor = (i) => {
@@ -546,7 +564,7 @@ function onNet(m) {
           else if (Math.random() < 0.3) audio.shout('light', { charId: who, pan });
           break;
         case 'whiff': audio.play('swing', { pan, heavy: true }); break;
-        case 'fight': audio.play('fight'); audio.shout('fight', { charId: charAt(0) }); break;
+        case 'fight': audio.play('fight'); audio.shout('fight', { charId: charAt(state.side >= 0 ? state.side : 0) }); break;
         case 'special':
           audio.play('special', { pan });
           audio.shout('special', { charId: who, name: e.name, pan });
@@ -683,7 +701,15 @@ window.__arena = {
   getRunning: () => state.running,
   getInput: () => input.mask(),
   getBindings: () => Object.assign({}, input.bindings),
-  getTick: () => state.tick
+  getTick: () => state.tick,
+  // 场景与配乐状态：验收要能读到"这局打在哪座场、放的是哪首、对手是谁"
+  getStage: () => ({
+    stage: renderer.stageIndex,
+    rival: renderer.rivalId,
+    chars: state.chars,
+    round: state.stageRound,
+    music: audio.musicDef ? audio.musicDef.id : null
+  })
 };
 
 boot();

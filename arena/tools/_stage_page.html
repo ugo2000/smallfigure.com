@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>stage harness</title>
+<style>html,body{margin:0;background:#05070c}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="g" width="1000" height="540"></canvas>
+<script type="module">
+import { Renderer, stageFor } from './js/render.js';
+import { FightEngine } from './shared/engine.js';
+
+const c = document.getElementById('g');
+const r = new Renderer(c);
+const errs = [];
+window.__errs = errs;
+
+// 只画背景：用来逐座场目检，不涉及人物
+window.__bg = (stage, rival) => {
+  try {
+    r.setStage(stage); r.setRival(rival);
+    r.t = 4200; r.camX = 0;
+    r.drawBackground(c.getContext('2d'));
+    return c.toDataURL('image/png');
+  } catch (e) { errs.push('bg:' + e.message); return null; }
+};
+
+// 真实对局一帧：两个角色站在选出来的场上
+window.__scene = (ca, cb, round) => {
+  try {
+    const eng = new FightEngine(ca, cb, 4242);
+    eng.start();
+    for (let i = 0; i < 95; i++) eng.step(0, 0);   // 过掉 intro，双方站定
+    const si = stageFor(ca, cb, round | 0);
+    r.setStage(si);
+    r.setRival(cb);
+    r.render(eng.snapshot(), 1, 16.7);            // 先跑一帧，rig 才会被创建
+    r.prewarm([ca, cb]);
+    for (let k = 0; k < 5; k++) r.render(eng.snapshot(), 1, 16.7);
+    return { url: c.toDataURL('image/png'), stage: si };
+  } catch (e) { errs.push('scene:' + e.message); return null; }
+};
+
+window.__ready = true;
+</script>
+</body></html>

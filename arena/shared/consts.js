@@ -108,6 +108,29 @@ export const CHARACTERS = [
   }
 ];
 
+// 六座主场：顺序必须与 render.js 的 STAGES 数组完全一致（一座场一个主人）。
+// 放在 shared 里是为了让选场是纯函数——两端算出来必须一样，也才好写单测。
+export const STAGE_OWNERS = ['longying', 'tiesha', 'baihe', 'zuixian', 'xiewei', 'shiseng'];
+
+// 这一局打哪座场：由双方角色决定，再按回合轮换。
+// `round` 是 0 基回合号（第 1 回合传 0）——引擎自己那个 round 是从 1 开始的，调用方要先减一。
+// 只吃 chars + round（快照里都有），所以 Host/Client 各算各的也不会不一致。
+export function stageFor(charA, charB, round) {
+  const idx = (id) => {
+    const i = STAGE_OWNERS.indexOf(id);
+    return i < 0 ? 0 : i;
+  };
+  const a = idx(charA), b = idx(charB);
+  const n = STAGE_OWNERS.length;
+  // 镜像对局两边同一座场就没得换，退到对角那座（晨钟↔酒肆 之类）
+  const pool = a === b ? [a, (a + 3) % n] : [a, b];
+  const r = Math.max(0, round | 0);
+  if (r === 0) return pool[0];
+  if (r === 1) return pool[1];
+  // 决胜局：由两人组合决定，避免每对角色永远是同一个顺序
+  return pool[(a * 7 + b * 3 + r) % 2];
+}
+
 export function charById(id) {
   return CHARACTERS.find(c => c.id === id) || CHARACTERS[0];
 }

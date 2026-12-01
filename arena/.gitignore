@@ -2,6 +2,7 @@
 outputs/
 # wrangler 本地状态
 .wrangler/
+.dryrun/
 node_modules/
 # 一次性诊断脚本与临时抓帧
 tools/_probe*.cjs
