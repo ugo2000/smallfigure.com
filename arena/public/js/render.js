@@ -386,7 +386,9 @@ export class Renderer {
     // 镜头跟随双人中点
     if (snap && snap.p && snap.p.length >= 2 && snap.p[0] && snap.p[1]) {
       const mid = (snap.p[0].x + snap.p[1].x) / 2;
-      const target = Math.max(0, Math.min(W - 800, mid - 400));
+      // 允许镜头越过舞台边界一点点：贴着墙角的一方原本会被屏幕边缘切掉半个身子，
+      // 背景是整屏铺的，越界只会多露一点地面，但人一定是完整的。
+      const target = Math.max(-70, Math.min(W - 800 + 70, mid - 400));
       this.camX += (target - this.camX) * 0.08;
     }
 
