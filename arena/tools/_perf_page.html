@@ -1,0 +1,217 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>perf probe</title>
+<style>
+  html,body{margin:0;background:#111;overflow:hidden}
+  #wrap{width:100vw;height:calc(100vh - 40px);display:flex;align-items:center;justify-content:center;background:#1a1a1a}
+  canvas{background:#0a0e16}
+</style></head>
+<body>
+<div id="wrap"><canvas id="game"></canvas></div>
+<script type="module">
+import { Renderer } from './js/render.js';
+import { beginRenderFrame } from './js/rig.js';
+import { CHARACTERS } from './shared/consts.js';
+
+window.__errors = [];
+window.addEventListener('error', e => window.__errors.push(String(e.message)));
+
+const r = new Renderer(document.getElementById('game'));
+window.__r = r;
+
+function mkSnap(animIdx, frame) {
+  return {
+    f: frame, r: 1, t: 99 * 60, phase: 'fight', pf: 0, winner: -1, rw: -1,
+    p: [
+      { side: 0, charId: 'longying', x: 300, y: 470, facing: 1, hp: 800, meter: 50,
+        state: 'idle', sf: frame, mf: frame, move: null, combo: 0, flash: 0, sflash: 0,
+        guard: false, wins: 0 },
+      { side: 1, charId: 'baihe', x: 700, y: 470, facing: -1, hp: 900, meter: 20,
+        state: 'walk', sf: frame, mf: frame, move: null, combo: 0, flash: 0, sflash: 0,
+        guard: false, wins: 1 }
+    ],
+    proj: []
+  };
+}
+
+// 等所有立绘就绪
+window.__waitReady = async (ms = 25000) => {
+  const t0 = performance.now();
+  while (Object.keys(r.rigs).length < CHARACTERS.length && performance.now() - t0 < ms) {
+    await new Promise(x => setTimeout(x, 40));
+  }
+  return {
+    rigs: Object.keys(r.rigs).length,
+    total: CHARACTERS.length,
+    canvasW: r.c.width, canvasH: r.c.height,
+    cssW: r.c.style.width, cssH: r.c.style.height,
+    dpr: r.dpr, filterOk: r.filterOk
+  };
+};
+
+// 连续渲染：返回每帧耗时统计
+window.__bench = async (frames = 120, state = 'walk') => {
+  const snaps = [];
+  for (let i = 0; i < frames; i++) snaps.push(mkSnap(0, i));
+  const times = [];
+  for (let i = 0; i < frames; i++) {
+    const s = snaps[i];
+    s.p[0].state = state; s.p[1].state = state;
+    const t0 = performance.now();
+    try { r.render(s, 1, 16.7); } catch (e) { window.__errors.push('render:' + e.message); }
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  return {
+    frames,
+    avg: +(times.reduce((a, b) => a + b, 0) / frames).toFixed(2),
+    p50: +times[Math.floor(frames * 0.5)].toFixed(2),
+    p95: +times[Math.floor(frames * 0.95)].toFixed(2),
+    max: +times[frames - 1].toFixed(2),
+    errors: window.__errors.length
+  };
+};
+
+// 逐动作烘焙一整套帧的耗时
+window.__benchAnims = () => {
+  const out = {};
+  const rig = r.rigs['longying'];
+  if (!rig) return { error: 'no rig' };
+  const list = ['idle','walk','jump','crouch','block','hitstun','blockstun','knockdown','win','lp','hp','lk','hk','clp','chp','clk','chk','jlp','jhp','jlk','jhk','sp','dp','sup'];
+  for (const a of list) {
+    rig.cache.clear(); rig.cacheOrder.length = 0;
+    const t0 = performance.now();
+    try {
+      for (let f = 0; f < 24; f++) { beginRenderFrame(1000); rig.frame(a, f); }
+    } catch (e) { window.__errors.push('anim:' + a + ':' + e.message); }
+    out[a] = +(performance.now() - t0).toFixed(1);
+  }
+  rig.cache.clear(); rig.cacheOrder.length = 0;
+  return out;
+};
+
+// 模拟真实战斗：从空缓存开始，连续输出各种招式，统计每帧耗时
+// 这是"卡不卡"的最直接指标——预算机制生效后，峰值不应该再出现几百毫秒
+window.__benchFight = async (frames = 300) => {
+  for (const id of Object.keys(r.rigs)) { r.rigs[id].cache.clear(); r.rigs[id].cacheOrder.length = 0; }
+  // 真实节奏：走路/待机各持续一段，出招按引擎里的 startup+active+recovery 长度播完
+  const plan = [
+    ['idle', 40, null], ['walk', 50, null], ['attack', 15, '轻拳'], ['idle', 20, null],
+    ['attack', 28, '重拳'], ['walk', 36, null], ['attack', 18, '轻脚'], ['attack', 32, '重脚'],
+    ['idle', 24, null], ['crouch', 20, null], ['attack', 30, '扫堂腿'], ['jump', 40, null],
+    ['attack', 21, '跳重脚'], ['idle', 30, null], ['attack', 42, '龙吟波'], ['attack', 60, '双龙戏珠'],
+    ['idle', 40, null], ['attack', 42, '升龙掌']
+  ];
+  const times = [];
+  let pi = 0, pf = 0, i = 0;
+  while (i < frames) {
+    const [st, len, mv] = plan[pi % plan.length];
+    for (let f = 0; f < len && i < frames; f++, i++) {
+      const s = mkSnap(0, i);
+      for (const ft of s.p) {
+        ft.state = st; ft.sf = f; ft.mf = f;
+        ft.move = mv;
+      }
+      const t0 = performance.now();
+      try { r.render(s, 1, 16.7); } catch (e) { window.__errors.push('fight:' + e.message); }
+      times.push(performance.now() - t0);
+    }
+    pi++;
+  }
+  const sorted = times.slice().sort((a, b) => a - b);
+  return {
+    frames,
+    avg: +(times.reduce((a, b) => a + b, 0) / frames).toFixed(2),
+    p50: +sorted[Math.floor(frames * 0.5)].toFixed(2),
+    p95: +sorted[Math.floor(frames * 0.95)].toFixed(2),
+    p99: +sorted[Math.floor(frames * 0.99)].toFixed(2),
+    max: +sorted[frames - 1].toFixed(2),
+    over33: times.filter(t => t > 33).length,
+    errors: window.__errors.length
+  };
+};
+// 把某套动作的关键帧横排成一张对比图，用于目检蒙皮变形质量
+window.__sheet = (charId, anim, frames) => {
+  const rig = r.rigs[charId];
+  if (!rig) return null;
+  const list = frames || [0, 2, 4, 6, 8, 10, 12, 14];
+  const W1 = rig.outW + rig.padX * 2, H1 = rig.outH + rig.padY;
+  const cv = document.createElement('canvas');
+  cv.width = W1 * list.length; cv.height = H1 + 18;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#243244'; c.fillRect(0, 0, cv.width, cv.height);
+  list.forEach((f, i) => {
+    beginRenderFrame(1000);
+    const s = rig.frame(anim, f);
+    c.drawImage(s, i * W1, 18);
+    c.fillStyle = '#9fd8ff'; c.font = '13px monospace';
+    c.fillText(anim + ' ' + f, i * W1 + 6, 13);
+    c.strokeStyle = 'rgba(255,255,255,.12)';
+    c.strokeRect(i * W1 + .5, 18.5, W1 - 1, H1 - 1);
+  });
+  return cv.toDataURL('image/png');
+};
+// 像素级比较两帧，判断动作是否真的在变
+window.__diff = (charId, anim, a, b) => {
+  const rig = r.rigs[charId];
+  if (!rig) return null;
+  beginRenderFrame(1000);
+  const c1 = rig.frame(anim, a);
+  beginRenderFrame(1000);
+  const c2 = rig.frame(anim, b);
+  const g1 = c1.getContext('2d').getImageData(0, 0, c1.width, c1.height).data;
+  const g2 = c2.getContext('2d').getImageData(0, 0, c2.width, c2.height).data;
+  let changed = 0, opaque = 0, sum = 0;
+  for (let i = 0; i < g1.length; i += 4) {
+    if (g1[i + 3] > 8 || g2[i + 3] > 8) opaque++;
+    const d = Math.abs(g1[i] - g2[i]) + Math.abs(g1[i + 1] - g2[i + 1]) + Math.abs(g1[i + 2] - g2[i + 2]);
+    sum += d;
+    if (d > 24) changed++;
+  }
+  return {
+    anim, a, b,
+    w: c1.width, h: c1.height,
+    changedPixels: changed,
+    opaquePixels: opaque,
+    changedOfOpaque: +(changed / Math.max(1, opaque)).toFixed(3)
+  };
+};
+// 真实 rAF 循环下跑一段战斗，看自适应降档有没有把帧率救回来
+window.__benchRAF = (sec) => new Promise(res => {
+  const t0 = performance.now();
+  let frames = 0;
+  const gaps = [];
+  let prev = t0;
+  const tick = () => {
+    const now = performance.now();
+    const gap = now - prev; prev = now;
+    if (frames > 2) gaps.push(gap);
+    const s = mkSnap(0, frames);
+    for (const f of s.p) {
+      f.state = (frames % 90 < 30) ? 'idle' : 'attack';
+      f.move = '重拳';
+      f.sf = frames; f.mf = frames % 28;
+    }
+    try { r.render(s, 1, gap); } catch (e) { window.__errors.push('raf:' + e.message); }
+    r.adapt(gap);
+    frames++;
+    if (now - t0 < (sec || 3) * 1000) requestAnimationFrame(tick);
+    else {
+      const sorted = gaps.slice().sort((a, b) => a - b);
+      const n = sorted.length;
+      res({
+        frames,
+        fps: +(frames / ((now - t0) / 1000)).toFixed(1),
+        p50: +sorted[Math.floor(n * 0.5)].toFixed(1),
+        p95: +sorted[Math.floor(n * 0.95)].toFixed(1),
+        max: +sorted[n - 1].toFixed(1),
+        over33: gaps.filter(g => g > 33).length,
+        quality: r.quality,
+        canvas: r.c.width + 'x' + r.c.height
+      });
+    }
+  };
+  requestAnimationFrame(tick);
+});
+window.__ready = true;
+</script>
+</body></html>

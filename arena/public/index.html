@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Wulin Arena · Online Martial Arts Fighter</title>
+<meta name="description" content="Real-time two-player online fighting game · Martial arts duels · Register and challenge friends">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Sign in / Sign up -->
+  <section id="authView" class="view active">
+    <div class="auth-bg"></div>
+    <div class="auth-wrap">
+      <div class="brand">
+        <div class="brand-seal">武</div>
+        <h1>WULIN ARENA</h1>
+        <p class="brand-en">W U L I N &nbsp; A R E N A</p>
+        <p class="brand-sub">Test your skill · Prove your worth</p>
+      </div>
+      <div class="auth-card">
+        <div class="tabs">
+          <button class="tab active" data-tab="login">Sign In</button>
+          <button class="tab" data-tab="register">Sign Up</button>
+        </div>
+        <form id="loginForm" class="auth-form">
+          <label>Email<input type="email" id="loginEmail" placeholder="you@example.com" autocomplete="email" required></label>
+          <label>Password<input type="password" id="loginPass" placeholder="At least 6 characters" autocomplete="current-password" required></label>
+          <button class="btn primary" type="submit">Enter the Arena</button>
+          <button type="button" id="btnForgot" class="auth-link">Forgot password?</button>
+        </form>
+        <form id="registerForm" class="auth-form hidden">
+          <label>Email<input type="email" id="regEmail" placeholder="you@example.com" autocomplete="email" required></label>
+          <label>Password<input type="password" id="regPass" placeholder="At least 6 characters" autocomplete="new-password" required></label>
+          <button class="btn primary" type="submit">Create Account</button>
+        </form>
+        <form id="forgotForm" class="auth-form hidden">
+          <p class="form-note">Enter your email and we'll send you a reset link.</p>
+          <label>Email<input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email" required></label>
+          <button class="btn primary" type="submit">Send Reset Link</button>
+          <button type="button" id="btnForgotBack" class="auth-link">Back to sign in</button>
+        </form>
+        <form id="resetForm" class="auth-form hidden">
+          <p class="form-note">Choose a new password for your account.</p>
+          <label>New Password<input type="password" id="resetPass" placeholder="At least 6 characters" autocomplete="new-password" required></label>
+          <label>Confirm Password<input type="password" id="resetPass2" placeholder="Repeat your new password" autocomplete="new-password" required></label>
+          <button class="btn primary" type="submit">Set New Password</button>
+        </form>
+        <div id="authMsg" class="msg"></div>
+      </div>
+      <p class="auth-foot">One account for all sites · No separate registration needed</p>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section id="lobbyView" class="view">
+    <header class="topbar">
+      <div class="topbrand"><span class="seal">武</span> Wulin Arena</div>
+      <div class="topright">
+        <a href="https://smallfigure.com" class="btn ghost small site-link" title="Back to smallfigure.com">← 素材站</a>
+        <span id="userEmail" class="useremail"></span>
+        <button id="btnMovesLobby" class="btn ghost small">Move List</button>
+        <button id="btnKeys" class="btn ghost small">Key Bindings</button>
+        <button id="btnLogout" class="btn ghost small">Sign Out</button>
+      </div>
+    </header>
+    <div class="lobby-body">
+      <div class="lobby-main">
+        <div class="hero-card">
+          <div class="hero-title">choose your path</div>
+          <h2>Choose Your Fighter</h2>
+          <p class="portrait-credit">角色立绘取自 <a href="https://smallfigure.com" target="_blank" rel="noopener">smallfigure.com</a> 原创素材图鉴</p>
+          <div id="charGrid" class="char-grid"></div>
+        </div>
+        <div class="mode-row">
+          <button id="btnQuick" class="mode-card quick">
+            <div class="mode-icon">⚔</div>
+            <div><h3>Quick Match</h3><p>Real players only</p></div>
+            <span class="arrow">→</span>
+          </button>
+          <button id="btnAI" class="mode-card practice">
+            <div class="mode-icon">☯</div>
+            <div><h3>Practice vs AI</h3><p>Instant spar</p></div>
+            <span class="arrow">→</span>
+          </button>
+          <button id="btnCreate" class="mode-card create">
+            <div class="mode-icon">▣</div>
+            <div><h3>Create Room</h3><p>Invite by code</p></div>
+            <span class="arrow">→</span>
+          </button>
+          <div class="mode-card join">
+            <div class="mode-icon">⌘</div>
+            <div><h3>Join Room</h3><p>6-digit code</p></div>
+            <div class="join-ctrl"><input id="roomCode" maxlength="6" placeholder="ABC123" autocomplete="off"><button id="btnJoin" class="btn primary small">Join</button></div>
+          </div>
+        </div>
+        <div id="lobbyMsg" class="msg center"></div>
+      </div>
+      <aside class="lobby-side">
+        <div class="panel">
+          <h3>My Record</h3>
+          <div id="statsBox" class="stats-box"><div class="loading">Loading…</div></div>
+        </div>
+        <div class="panel">
+          <h3>Top Fighters</h3>
+          <div id="leaderBox" class="leader-box"><div class="loading">Loading…</div></div>
+        </div>
+        <div class="panel tips">
+          <h3>Move List</h3>
+          <ul>
+            <li><b>Light / Heavy</b> fast combos</li>
+            <li><b>SP</b> costs 30 meter, cancels into combos</li>
+            <li><b>DP</b> invincible reversal, the ultimate anti-air</li>
+            <li><b>SUP</b> requires full meter, one hit decides it all</li>
+            <li><b>Guard</b> hold back; crouch to block lows</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Matching -->
+  <section id="matchView" class="view">
+    <div class="match-center">
+      <div class="match-ring" id="matchRing" style="--p:1">
+        <b id="matchCount">15</b>
+        <span>SEC</span>
+      </div>
+      <h2 id="matchTitle">Searching for an opponent…</h2>
+      <p id="matchSub">Finding a worthy rival, please wait</p>
+      <div id="matchCode" class="room-code hidden"></div>
+      <div class="match-actions">
+        <button id="btnCancel" class="btn ghost">Cancel</button>
+        <button id="btnPracticeM" class="btn ghost">Practice vs AI</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Battle -->
+  <section id="gameView" class="view">
+    <div id="gameWrap" class="game-wrap">
+      <canvas id="game" width="1000" height="540"></canvas>
+      <div id="battleOverlay" class="battle-overlay hidden">
+        <div class="overlay-inner">
+          <h2 id="overlayTitle">Match Over</h2>
+          <p id="overlaySub"></p>
+          <div class="overlay-btns">
+            <button id="btnRematch" class="btn primary">Rematch</button>
+            <button id="btnBackLobby" class="btn ghost">Back to Lobby</button>
+            <a href="https://smallfigure.com" class="btn ghost">素材站</a>
+          </div>
+        </div>
+      </div>
+      <div class="battle-topbar">
+        <span class="battle-brand"><span class="seal">武</span><b id="battleRoom">WULIN ARENA</b></span>
+        <button id="btnExitMatch" class="btn exit-btn">✕ Exit Match</button>
+      </div>
+      <div id="chatBar" class="chat-bar">
+        <input id="chatInput" maxlength="40" placeholder="Press Enter to taunt…">
+        <button id="btnEmoji" class="emoji-btn" title="Quick emoji">😤</button>
+      </div>
+    </div>
+    <div class="game-foot">
+      <div id="keyHint" class="key-hint">A/D Move · W Jump · S Crouch · J Light Punch · K Heavy Punch · U Light Kick · I Heavy Kick · L Special · O Dragon Punch · P Super</div>
+      <button id="btnMoves" class="btn ghost small">Move List</button>
+      <button id="btnKeys2" class="btn ghost small">Key Bindings</button>
+    </div>
+  </section>
+
+  <!-- Move list: motions + command normals -->
+  <div id="movesModal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Move List</h2>
+      <p class="muted">Motions are relative to the way you are facing. The attack button goes in last, at the same moment as the final direction.</p>
+      <div id="moveList" class="move-list"></div>
+      <div class="modal-btns">
+        <button id="btnCloseMoves" class="btn primary">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Key bindings -->
+  <div id="keysModal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Key Bindings</h2>
+      <p class="muted">Click a button, then press a new key. Settings are saved in this browser.</p>
+      <div id="keyList" class="key-list"></div>
+      <div class="modal-btns">
+        <button id="btnResetKeys" class="btn ghost">Restore Defaults</button>
+        <button id="btnCloseKeys" class="btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exit confirmation -->
+  <div id="exitModal" class="modal hidden">
+    <div class="modal-card confirm-card">
+      <h2>退出对战？</h2>
+      <p class="muted">中途退出将判负，对手获胜。此操作无法撤销。</p>
+      <div class="modal-btns">
+        <button id="btnStay" class="btn ghost">继续对战</button>
+        <button id="btnConfirmExit" class="btn primary">确认退出</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

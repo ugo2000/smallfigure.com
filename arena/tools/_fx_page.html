@@ -1,0 +1,161 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>fx harness</title>
+<style>
+  html,body{margin:0;background:#05070c}
+  #wrap{width:1000px;height:540px;display:flex;align-items:center;justify-content:center}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1000" height="540"></canvas></div>
+<script type="module">
+import { Renderer } from './js/render.js';
+import { FightEngine } from './shared/engine.js';
+import { BTN, CHARACTERS } from './shared/consts.js';
+
+const canvas = document.getElementById('game');
+const r = new Renderer(canvas);
+r.setStage(0);
+window.__r = r;
+const frames = [];
+const errors = [];
+
+function cap(name) {
+  try { frames.push({ name, url: canvas.toDataURL('image/png') }); }
+  catch (e) { errors.push('cap:' + name + ':' + e.message); }
+}
+function tick(engine, a, b, dt) {
+  engine.step(a | 0, b | 0);
+  const ev = engine.drainEvents();
+  try { r.handleEvents(ev); } catch (e) { errors.push('ev:' + e.message); }
+  try { r.render(engine.snapshot(), 1, dt || 16.7); } catch (e) { errors.push('render:' + e.message); }
+  return ev;
+}
+
+// 真实搓 214+K 触发旋风腿，逐帧抓图看旋转是否成立
+window.__spin = async () => {
+  frames.length = 0;
+  await window.__waitReady();
+  const eng = new FightEngine('xiewei', 'baihe', 777);
+  eng.start();
+  eng.phase = 'fight'; eng.phaseFrame = 0; eng.time = 99 * 60;
+  eng.p[0].x = 380; eng.p[1].x = 476;
+  eng.p[0].facing = 1; eng.p[1].facing = -1;
+  const seq = [BTN.DOWN, BTN.DOWN, BTN.DOWN | BTN.LEFT, BTN.LEFT, BTN.LEFT | BTN.LK];
+  for (const s of seq) tick(eng, s, 0);
+  const info = { move: eng.p[0].move ? eng.p[0].move.name : null, state: eng.p[0].state };
+  for (let i = 0; i < 30; i++) {
+    tick(eng, 0, 0);
+    if (i % 4 === 0) cap('spin-' + String(i).padStart(2, '0'));
+  }
+  return { info, frames };
+};
+
+window.__waitReady = () => new Promise(res => {
+  const t0 = performance.now();
+  const iv = setInterval(() => {
+    const ids = CHARACTERS.map(c => c.id);
+    if (ids.every(id => r.rigs[id]) || performance.now() - t0 > 20000) { clearInterval(iv); res(true); }
+  }, 100);
+});
+
+window.__scenario = async () => {
+  frames.length = 0;
+  await window.__waitReady();
+  const eng = new FightEngine('longying', 'tiesha', 12345);
+  eng.start();
+
+  // 1) 开场 ROUND 1
+  for (let i = 0; i < 24; i++) tick(eng, 0, 0);
+  cap('01-round');
+
+  // 2) FIGHT!
+  for (let i = 0; i < 42; i++) tick(eng, 0, 0);
+  cap('02-fight');
+
+  // 3) 中距离对峙（HUD 满血）
+  for (let i = 0; i < 30; i++) tick(eng, 0, 0);
+  cap('03-neutral');
+
+  // 4) 重拳命中（星爆 + 冲击变焦）
+  eng.p[0].x = 452; eng.p[1].x = 536; eng.p[0].facing = 1; eng.p[1].facing = -1;
+  tick(eng, 0, 0);
+  let got = false;
+  for (let i = 0; i < 30 && !got; i++) {
+    const ev = tick(eng, BTN.HP, 0);
+    if (ev.some(e => e.type === 'hit')) { got = true; tick(eng, 0, 0); }
+  }
+  cap(got ? '04-hit' : '04-hit-MISS');
+
+  // 5) 残血 + 连击显示
+  eng.p[1].hp = 180;
+  for (let i = 0; i < 6; i++) tick(eng, 0, 0);
+  cap('05-lowhp');
+
+  // 6) 超必杀特写
+  eng.p[0].meter = 100; eng.p[0].state = 'idle'; eng.p[0].stun = 0;
+  eng.p[0].x = 430; eng.p[1].x = 540;
+  for (let i = 0; i < 8; i++) tick(eng, BTN.SUP, 0);
+  cap('06-super-cut');
+
+  // 7) KO
+  // 超必杀很可能已经把对手打死进入下一回合，先等到 fight 阶段再打
+  for (let i = 0; i < 200 && eng.phase !== 'fight'; i++) tick(eng, 0, 0);
+  eng.p[1].hp = 1;
+  eng.p[1].state = 'idle'; eng.p[1].stun = 0;
+  eng.p[0].state = 'idle'; eng.p[0].stun = 0; eng.p[0].move = null;
+  eng.p[0].x = 486; eng.p[1].x = 534; eng.p[0].facing = 1; eng.p[1].facing = -1;
+  let ko = false;
+  for (let i = 0; i < 200 && !ko; i++) {
+    const ev = tick(eng, i % 10 < 2 ? BTN.HP : 0, 0);
+    if (ev.some(e => e.type === 'hit')) ko = true;
+  }
+  for (let i = 0; i < 14; i++) tick(eng, 0, 0);
+  cap(ko ? '07-ko' : '07-ko-MISS');
+
+  return {
+    frames: frames.map(f => f.name),
+    urls: frames.map(f => f.url),
+    errors,
+    portraits: Object.keys(r.ports),
+    hp: eng.p.map(p => Math.round(p.hp))
+  };
+};
+
+// 性能：连续渲染 240 帧，统计单帧耗时
+window.__bench = (n) => {
+  const eng = new FightEngine('longying', 'baihe', 999);
+  eng.start();
+  for (let i = 0; i < 100; i++) tick(eng, 0, 0);
+  const times = [];
+  for (let i = 0; i < (n || 240); i++) {
+    eng.p[0].x = 470; eng.p[1].x = 540;
+    const t0 = performance.now();
+    tick(eng, i % 20 < 10 ? BTN.HP : 0, BTN.LEFT);
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  return {
+    avg: +(times.reduce((a, b) => a + b, 0) / times.length).toFixed(2),
+    p50: +times[Math.floor(times.length * 0.5)].toFixed(2),
+    p95: +times[Math.floor(times.length * 0.95)].toFixed(2),
+    max: +times[times.length - 1].toFixed(2)
+  };
+};
+// 单独抓某个舞台的对峙画面，用来检查背景
+window.__stageShot = async (stageIdx) => {
+  frames.length = 0;
+  await window.__waitReady();
+  r.setStage(stageIdx);
+  const eng = new FightEngine('longying', 'shiseng', 777);
+  eng.start();
+  for (let i = 0; i < 100; i++) tick(eng, 0, 0);
+  eng.p[0].x = 330; eng.p[1].x = 690;
+  for (let i = 0; i < 8; i++) tick(eng, 0, 0);
+  cap('stage' + stageIdx);
+  return { urls: frames.map(f => f.url), errors };
+};
+
+window.__ready = true;
+</script>
+</body></html>

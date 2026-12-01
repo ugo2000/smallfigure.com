@@ -1,0 +1,10 @@
+# 验收截图/抓帧产物，不入库
+outputs/
+# wrangler 本地状态
+.wrangler/
+node_modules/
+# 一次性诊断脚本与临时抓帧
+tools/_probe*.cjs
+tools/_spin_*.png
+tools/_*.png
+tools/_tmp_*
