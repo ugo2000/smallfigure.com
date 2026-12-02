@@ -12,6 +12,13 @@ import { SpriteRig, animFor, beginRenderFrame, ANIMS } from './rig.js';
 const W = STAGE_W, H = 540;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// 立绘烘焙高度。屏幕上的绘制高度是 272 逻辑像素，高 DPI 屏再乘 2，
+// 所以 336 已经能把勾线画清；这套帧图会被放大到约 1.6 倍，
+// 比原来的 2.5 倍清晰得多，而内存（88 张缓存）还在可控范围。
+// 烘焙高度决定帧图清晰度：源立绘约 620px 高，337 只是源图的 54%，
+// 在 2× DPR 屏上放大后发糊。提到 400 再绘制到 300，屏幕利用率接近九成。
+const BAKE_H = 400;
+
 // 位掩码 → 方向箭头（屏幕方向，不是相对朝向——显示给玩家看的，要最直观）
 function inputArrow(m) {
   const l = m & BTN.LEFT, r = m & BTN.RIGHT, u = m & BTN.UP, d = m & BTN.DOWN;
@@ -55,6 +62,9 @@ export class Renderer {
   constructor(canvas) {
     this.c = canvas;
     this.ctx = canvas.getContext('2d');
+    // 默认 low 的缩放过滤会把 400px 烘焙帧缩到屏幕上时吃掉细节，
+    // 高画质过滤在这里几乎零成本（只影响 drawImage 的采样）。
+    this.ctx.imageSmoothingQuality = 'high';
     this.dpr = 1;
     // 自适应画质：连续掉帧就把内部渲染分辨率降下来（CSS 尺寸不变，画面等比放大），
     // 低端机上流畅性比像素密度重要得多。只降不升，避免来回抖动。
@@ -113,9 +123,11 @@ export class Renderer {
         this.spriteState[c.id] = 'ok';
         this._buildPortrait(c, img);
         try {
-          // 烘焙高度 216，绘制时放大到 272。街机格斗里人物要占屏幕六成左右才够气势，
-          // 放大倍率控制在 1.26 以内，柔笔触立绘看不出损失。
-          this.rigs[c.id] = new SpriteRig(img, c.id, 216);
+          // 烘焙高度决定画质上限：人物在屏幕上画 272 逻辑像素，高 DPI 屏上是
+          // 272×2 = 544 物理像素。以前烘焙只有 216，等于每帧都在做 2.5 倍放大，
+          // 描边和淡彩全被糊成一片，这跟"提高画质分辨率"是同一件事。
+          // 336 对 544 是 1.6 倍放大，勾线能保住；再往上内存吃不消。
+          this.rigs[c.id] = new SpriteRig(img, c.id, BAKE_H);
           this.warmup(this.rigs[c.id]);
         } catch (e) { console.warn('rig failed', c.id, e); }
       };
@@ -271,6 +283,8 @@ export class Renderer {
     if (this.c.width !== pw || this.c.height !== ph) {
       this.c.width = pw;
       this.c.height = ph;
+      // 改 canvas.width/height 会重置 2D 上下文的全部状态，平滑质量要重设。
+      this.ctx.imageSmoothingQuality = 'high';
     }
   }
 
@@ -294,6 +308,12 @@ export class Renderer {
         const power = e.super ? 3 : (e.heavy ? 2 : 1);
         this.hitSpark(x, y, power, e.super ? '#ffd980' : (e.heavy ? '#ffd8a0' : '#fff4d0'));
         this.burst(x, y, e.super ? 62 : (e.heavy ? 34 : 16), e.super ? '#ffd980' : '#fff4d0', e.super ? 9 : 5);
+        // 冲击环：星爆负责"炸开"，环负责"扩散出去"，两个一起才有冲击半径
+        this.ring(x, y, e.super ? '#ffd980' : '#fff2d6', e.super ? 120 : (e.heavy ? 78 : 46));
+        // 重击落地：地面被砸出一圈扬尘，画面有了"分量"
+        if (e.heavy || e.super) this.dust(x, GROUND_Y + 2, e.super ? 16 : 9);
+        // 碎屑：沿受击方向甩出去的小三角，比圆点更"硬"
+        this.burst(x, y, e.super ? 14 : (e.heavy ? 9 : 5), '#ffffff', e.super ? 12 : 7);
         this.shake = Math.max(this.shake, e.super ? 30 : (e.heavy ? 15 : 5));
         // 压屏闪白要克制：闪太狠会把星爆和人物一起吃掉，反而没冲击力
         this.flash = Math.max(this.flash, e.super ? 0.42 : (e.heavy ? 0.16 : 0.07));
@@ -397,7 +417,7 @@ export class Renderer {
     const ctx = this.ctx;
 
     // 本帧的帧图烘焙预算（6ms / 最多 6 张），保证单帧耗时不会被首次播放的招式拉爆
-    beginRenderFrame(6);
+    beginRenderFrame(10);
 
     // 每帧重置变换：fit() 里会把内部分辨率乘上 DPR 和画质档位，这里是唯一的基准点，
     // 后面的绘制代码全部继续使用 1000x540 的逻辑坐标。
@@ -1329,6 +1349,111 @@ export class Renderer {
     ctx.restore();
   }
 
+  // ---------- 攻击特效基元 ----------
+  // 挥击弧的几何：不同招式打的高度、半径、扫过方向都不一样。
+  // 弧心放在身体【前方】而不是肩上——弧心在肩部时，画出来是头顶一圈光环，
+  // 完全读不出"打出去"。放在身前，弧面就贴着拳锋/脚尖走，像一道月牙。
+  swingParams(anim, kicking, big, huge, DH, tip) {
+    const r = DH * (kicking ? 0.26 : 0.22) * (huge ? 1.30 : big ? 1.12 : 1);
+    const a0 = kicking ? -0.75 : -1.05;
+    const span = kicking ? 1.85 : 2.05;
+    const w = DH * (kicking ? 0.034 : 0.030) * (huge ? 1.6 : big ? 1.25 : 1);
+    // 圆心由肢体末端反推：弧扫到中段（aMid）时正好穿过拳锋/脚尖。
+    // 没有 tip 时退回旧固定坐标，老浏览器拿不到分件元数据也不至于空白。
+    const aMid = a0 + span * 0.72;
+    const cx = tip ? tip[0] - Math.cos(aMid) * r : DH * (kicking ? 0.20 : 0.24);
+    const cy = tip ? tip[1] - Math.sin(aMid) * r : -DH * (kicking ? 0.28 : 0.54);
+    return { cx, cy, r, a0, span, w, tip };
+  }
+
+  // 帧画布上的肢体末端坐标 → 角色本地坐标（+x 正前方，原点在脚下中点）。
+  // 与 rig.draw() 的对齐方式完全一致：水平按脚底中点，垂直按胯高。
+  limbTip(rig, cv, which, DH) {
+    const t = cv && cv.__tips && cv.__tips[which];
+    if (!t) return null;
+    const k = DH / rig.outH;
+    const px = cv.__px == null ? rig.padX : cv.__px;
+    const pt = cv.__pt == null ? 0 : cv.__pt;
+    const footX = (px + rig.outW / 2) * k;
+    const baseY = (pt + rig.outH + rig.padY) * k;
+    return [t[0] * k - footX, t[1] * k - baseY];
+  }
+
+  // 扇形刀光：分成七段画，每段比上一段细一点，末端自然收成尖。
+  // 每段三层——深色描边（浅色舞台上才有边界）、主题色、纯白芯。
+  drawSwingArc(ctx, cx, cy, r, a0, a1, w, color, alpha) {
+    if (alpha < 0.01 || w < 0.6 || a1 - a0 < 0.02) return;
+    const N = 7;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < N; i++) {
+      const t0 = i / N, t1 = (i + 1) / N;
+      const aa = a0 + (a1 - a0) * t0, ab = a0 + (a1 - a0) * t1;
+      const ww = w * (0.25 + 0.75 * t0);
+      const layers = [
+        [ww + 3.2, 'rgba(14,10,22,0.45)', alpha * 0.9],
+        [ww, color, alpha * 0.66],
+        [Math.max(1, ww * 0.32), '#ffffff', alpha * 0.92]
+      ];
+      for (const [lw, lc, la] of layers) {
+        ctx.globalAlpha = la;
+        ctx.strokeStyle = lc;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, aa, ab + 0.03);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  swingTip(sw, a) {
+    return [sw.cx + Math.cos(a) * sw.r, sw.cy + Math.sin(a) * sw.r];
+  }
+
+  // 拳锋/脚尖的能量点：命中前一刻在肢体末端亮起来，给打击一个"落点"
+  drawImpactDot(ctx, x, y, r, color, alpha) {
+    if (alpha < 0.02) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,' + (0.92 * alpha).toFixed(3) + ')');
+    g.addColorStop(0.42, color + 'aa');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.lineWidth = Math.max(1, r * 0.13);
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.95, y); ctx.lineTo(x + r * 0.95, y);
+    ctx.moveTo(x, y - r * 0.95); ctx.lineTo(x, y + r * 0.95);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 冲击锥：从挥击末端再往前推出去的一段。
+  // 立绘是静姿，手臂靠蒙皮伸不出这一截（硬伸会把腰腹撕开），
+  // 那就用光把"够到哪儿"画出来——街机格斗里这一层本来也承担了大半打击感。
+  drawPunchCone(ctx, x, y, len, width, color, alpha) {
+    if (alpha < 0.02 || len < 2) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(x, 0, x + len, 0);
+    g.addColorStop(0, color + 'cc');
+    g.addColorStop(0.45, 'rgba(255,255,255,' + (0.88 * alpha).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(x, y - width);
+    ctx.quadraticCurveTo(x + len * 0.55, y - width * 0.72, x + len, y);
+    ctx.quadraticCurveTo(x + len * 0.55, y + width * 0.72, x, y + width);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   // ---------- 武者：smallfigure.com 原创立绘 + 招式帧动画 ----------
   // 本地坐标统一约定：+x 是角色正前方。帧图在 rig.js 里按骨骼变形烘焙，
   // 这里只负责按状态取帧、镜像、残像和打击特效。
@@ -1340,7 +1465,7 @@ export class Renderer {
     const x = f.prev ? f.prev.x + (f.x - f.prev.x) * alpha : f.x;
     const y = f.prev ? f.prev.y + (f.y - f.prev.y) * alpha : f.y;
     const face = f.facing || 1;
-    const DH = 272;                       // 立绘绘制高度（占屏近六成，街机比例）
+    const DH = 300;                       // 立绘绘制高度（占屏近六成，街机比例）
     // 素材本身有默认朝向（诗人朝左，其余朝右）：先对齐素材，再按战况镜像
     const flip = face === (c.faceRight ? 1 : -1) ? 1 : -1;
 
@@ -1508,36 +1633,76 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 出招瞬间的速度线：贴着打击高度横扫，短暂出现，不遮挡人物
-    if (st === 'attack' && anim !== 'spin' && (f.mf || 0) >= 2 && (f.mf || 0) <= 12) {
-      const t = 1 - Math.abs(((f.mf || 0) - 7) / 5);
-      const py = -DH * (kicking ? .30 : .58);
-      // 挥击弧光
-      const arcP = clamp(((f.mf || 0) - 2) / 8, 0, 1);
-      ctx.save();
-      ctx.globalAlpha = 0.5 * Math.max(0, t);
-      ctx.strokeStyle = c.accent; ctx.lineCap = 'round';
-      ctx.lineWidth = kicking ? 7 : 5;
-      ctx.beginPath();
-      ctx.arc(DH * 0.12, py, DH * 0.30, -0.9 + arcP * 0.5, 0.35 + arcP * 0.5);
-      ctx.stroke();
-      ctx.globalAlpha = 0.28 * Math.max(0, t);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(DH * 0.12, py, DH * 0.30, -0.9 + arcP * 0.5, 0.35 + arcP * 0.5);
-      ctx.stroke();
-      ctx.restore();
-      ctx.globalAlpha = .38 * Math.max(0, t);
-      ctx.strokeStyle = c.accent; ctx.lineCap = 'round';
-      for (let k = 0; k < 3; k++) {
-        const yy = py + (k - 1) * 9;
-        ctx.lineWidth = k === 1 ? 3 : 1.6;
-        ctx.beginPath();
-        ctx.moveTo(DH * .16, yy);
-        ctx.lineTo(DH * (.16 + (k === 1 ? .26 : .17)), yy);
-        ctx.stroke();
+    // ---------- 攻击效果 ----------
+    // 招式本体的形变幅度有限（立绘是静姿，硬转会把肉撕开），所以"打出去"的
+    // 读感主要由这一层承担：扇形弧光 + 拳锋能量 + 末端碎屑 + 频率线。
+    // 全部画在镜像坐标系里，跟随角色朝向。
+    if (st === 'attack' && anim !== 'spin') {
+      const def = ANIMS[anim] || ANIMS.lp;
+      const total = def.total || 20;
+      const mf = f.mf || 0;
+      // 判定窗口的估算：起手约占前 1/4，命中段在中段，收招在后 1/3
+      const act0 = Math.max(1, Math.round(total * 0.22));
+      const act1 = Math.round(total * 0.62);
+      const big = anim === 'sup' || anim === 'sp' || anim === 'dp' || anim === 'chp' || anim === 'hk';
+      const huge = anim === 'sup';
+      // 取当前帧的真实拳锋/脚尖。peek 不触发烘焙，不会拖慢出帧。
+      const tipCv = rig.peekFrame(anim, frame);
+      let tip = this.limbTip(rig, tipCv, kicking ? 'footF' : 'handF', DH);
+      if (kicking) {
+        // 腿法不总由前腿执行：轻脚/扫腿会把后腿甩出去。取踢得更高、更靠前的
+        // 那条腿，否则光效贴在支撑脚上，看起来像"腿在踢空气"。
+        const tb = this.limbTip(rig, tipCv, 'footB', DH);
+        if (tb && (!tip || tb[0] > tip[0] + 6 || tb[1] < tip[1] - 18)) tip = tb;
       }
-      ctx.globalAlpha = 1;
+      const swing = this.swingParams(anim, kicking, big, huge, DH, tip);
+
+      // 弧光：整段 active + 一点收尾，随时间扫过去并淡出
+      const raw = (mf - act0) / Math.max(1, act1 - act0);
+      if (raw >= -0.35 && raw <= 1.5) {
+        const p = clamp(raw, 0, 1.35);
+        const head = clamp(p, 0, 1);
+        // 弧从 a0 扫到 a0 + span*head，尾巴比头长一点，读起来像"刚扫过"
+        const tail = Math.max(0, head - 0.75);
+        const a0 = swing.a0 + swing.span * tail;
+        const a1 = swing.a0 + swing.span * head;
+        const fade = 1 - clamp((p - 0.85) / 0.5, 0, 1);
+        this.drawSwingArc(ctx, swing.cx, swing.cy, swing.r, a0, a1,
+          swing.w * fade, c.accent, fade * (huge ? 0.95 : 0.8));
+        // 拳锋/脚尖能量点 + 向前推的冲击锥
+        if (head > 0.2) {
+          // 能量点直接落在肢体末端，再沿挥击方向偏一点，视觉重心在拳锋上。
+          const hit = swing.tip
+            ? [swing.tip[0] + Math.cos(a1) * swing.w, swing.tip[1] + Math.sin(a1) * swing.w]
+            : this.swingTip(swing, a1);
+          this.drawImpactDot(ctx, hit[0], hit[1], swing.w * (huge ? 2.2 : 1.6), c.accent, fade);
+          const push = clamp((head - 0.2) / 0.55, 0, 1);
+          const len = DH * (huge ? 0.32 : big ? 0.22 : 0.15) * push;
+          this.drawPunchCone(ctx, hit[0], hit[1],
+            len, swing.w * 1.15, c.accent, fade * 0.9);
+        }
+      }
+
+      // 频率线：沿挥击方向拉三条细线，速度感来自这里
+      const lineP = clamp((mf - act0 + 2) / 8, 0, 1);
+      if (mf >= act0 - 1 && mf <= act1 + 2) {
+        const la = (1 - lineP) * 0.5;
+        ctx.save();
+        ctx.globalAlpha = la;
+        ctx.strokeStyle = '#fff';
+        ctx.lineCap = 'round';
+        const ly = swing.cy;
+        for (let k = 0; k < 3; k++) {
+          const yy = ly + (k - 1) * DH * 0.028;
+          const len = DH * (0.20 + k * 0.05) * (0.5 + lineP * 0.7);
+          ctx.lineWidth = k === 1 ? 2.6 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(swing.cx + swing.r * 0.44, yy);
+          ctx.lineTo(swing.cx + swing.r * 0.44 + len, yy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     ctx.restore();
 

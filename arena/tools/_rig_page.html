@@ -1,0 +1,417 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>rig harness</title>
+<style>
+  html,body{margin:0;background:#0b1520}
+  #wrap{width:1000px;height:540px;display:flex;align-items:center;justify-content:center}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1000" height="540"></canvas></div>
+<script type="module">
+import { Renderer } from './js/render.js';
+import { CHARACTERS } from './shared/consts.js';
+import { ANIMS, SpriteRig, RIG_TUNE, beginRenderFrame } from './js/rig.js';
+
+const canvas = document.getElementById('game');
+const r = new Renderer(canvas);
+r.setStage(1);
+window.__r = r;
+window.__ANIMS = ANIMS;
+window.__CHARS = CHARACTERS;
+window.__beginRenderFrame = beginRenderFrame;
+
+window.__waitReady = () => new Promise(res => {
+  const t0 = performance.now();
+  const iv = setInterval(() => {
+    if (CHARACTERS.every(c => r.rigs[c.id]) || performance.now() - t0 > 25000) {
+      clearInterval(iv); res(true);
+    }
+  }, 100);
+});
+
+// 全动作全帧的拉伸分布：取最差、95 分位、均值。只看最差会被单个角落顶点带偏，
+// 均值又看不出极端尖刺，三个一起看才判断得准。
+window.__stats = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig) return null;
+  const all = [];
+  const per = {};
+  for (const name of Object.keys(ANIMS)) {
+    const def = ANIMS[name];
+    if (!def || !def.keys) continue;
+    let worst = 0;
+    for (let f = 0; f < def.total; f++) {
+      const s = rig.strainAt(name, f).ratio;
+      all.push(s);
+      if (s > worst) worst = s;
+    }
+    per[name] = +worst.toFixed(2);
+  }
+  const sorted = all.slice().sort((a, b) => a - b);
+  const q = p => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+  return {
+    max: +sorted[sorted.length - 1].toFixed(2),
+    p95: +q(0.95).toFixed(2),
+    p80: +q(0.80).toFixed(2),
+    mean: +(all.reduce((a, b) => a + b, 0) / all.length).toFixed(2),
+    per
+  };
+};
+
+// 换一套权重参数重建 rig，立刻量新分数
+window.__tune = (charId, opt) => {
+  Object.assign(RIG_TUNE, opt);
+  const img = r.sprites[charId];
+  if (!img || !img.naturalWidth) return null;
+  const t0 = performance.now();
+  r.rigs[charId] = new SpriteRig(img, charId, 400);
+  const build = +(performance.now() - t0).toFixed(0);
+  const st = window.__stats(charId);
+  st.buildMs = build;
+  st.tune = Object.assign({}, RIG_TUNE);
+  return st;
+};
+
+// 动作幅度：每套招式的中段相对起手姿势，网格平均位移占身高的百分比。
+// 单看拉伸会选出"越不动越好"的参数，必须配这个约束——动作得真的做出来。
+window.__amp = (charId) => {
+  const rig = r.rigs[charId];
+  if (!rig) return null;
+  const out = {};
+  for (const name of Object.keys(ANIMS)) {
+    const def = ANIMS[name];
+    if (!def || !def.keys || def.loop) continue;
+    const mid = Math.round(def.total * 0.4);
+    const a = rig.deform(rig.poseAt(name, 0));
+    const b = rig.deform(rig.poseAt(name, mid));
+    let sum = 0, mx = 0;
+    for (let i = 0; i < a.ox.length; i++) {
+      const d = Math.hypot(b.ox[i] - a.ox[i], b.oy[i] - a.oy[i]);
+      sum += d;
+      if (d > mx) mx = d;
+    }
+    out[name] = +(sum / a.ox.length / rig.h * 100).toFixed(2);
+  }
+  return out;
+};
+
+// 分件检视图：左边拼好的底图，右边八块肢体各自摆开，一眼看出切得对不对
+window.__partsSheet = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.partCv) return null;
+  const ids = Object.keys(rig.partCv);
+  const cell = rig.outH;
+  const cw = rig.outW;
+  const cols = Math.min(5, ids.length + 1);
+  const rows = Math.ceil((ids.length + 1) / cols);
+  const cv = document.createElement('canvas');
+  cv.width = cw * cols; cv.height = cell * rows;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e8edf2'; g.fillRect(0, 0, cv.width, cv.height);
+  // 第 0 格：底图
+  g.drawImage(rig.plate, 0, 0, rig.outW, rig.outH, 0, 0, cw, cell);
+  g.strokeStyle = '#2a4258'; g.strokeRect(0.5, 0.5, cw - 1, cell - 1);
+  ids.forEach((id, i) => {
+    const cx = (i + 1) % cols, cy = Math.floor((i + 1) / cols);
+    const p = rig.partCv[id];
+    g.drawImage(p, 0, 0, p.width, p.height, cx * cw, cy * cell, cw, cell);
+    g.strokeStyle = '#2a4258'; g.strokeRect(cx * cw + 0.5, cy * cell + 0.5, cw - 1, cell - 1);
+    g.fillStyle = '#8fd0ff'; g.font = '13px sans-serif';
+    g.fillText(id, cx * cw + 6, cy * cell + 16);
+  });
+  return cv.toDataURL('image/png');
+};
+
+// 标定网格图：立绘上打 5% 一格的坐标网，用来人工量关节位置
+window.__gridSheet = (charId) => {
+  const img = r.sprites && r.sprites[charId];
+  if (!img || !img.naturalWidth) return null;
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const S = 2;
+  const cv = document.createElement('canvas');
+  cv.width = W * S; cv.height = H * S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e8edf2'; g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(img, 0, 0, cv.width, cv.height);
+  g.lineWidth = 1;
+  for (let i = 0; i <= 20; i++) {
+    const x = i * 0.05 * cv.width, y = i * 0.05 * cv.height;
+    g.strokeStyle = (i % 2 === 0) ? 'rgba(220,40,40,0.55)' : 'rgba(40,80,220,0.30)';
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, cv.height); g.stroke();
+    g.beginPath(); g.moveTo(0, y); g.lineTo(cv.width, y); g.stroke();
+    if (i % 2 === 0) {
+      g.fillStyle = 'rgba(180,0,0,0.85)'; g.font = '11px sans-serif';
+      g.fillText((i * 0.05).toFixed(2), x + 2, 12);
+      g.fillStyle = 'rgba(0,40,160,0.85)';
+      g.fillText((i * 0.05).toFixed(2), 2, y + 12);
+    }
+  }
+  return cv.toDataURL('image/png');
+};
+
+// 骨点标注图：把关节坐标和骨轴画在立绘上，一眼看出骨点有没有标错
+window.__jointSheet = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig) return null;
+  const S = 2;
+  const cv = document.createElement('canvas');
+  cv.width = rig.outW * S; cv.height = rig.outH * S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e8edf2'; g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(rig.img, 0, 0, rig.w, rig.h, 0, 0, cv.width, cv.height);
+  const J = rig.joints;
+  const px = (p) => [p[0] * rig.outW * S, p[1] * rig.outH * S];
+  const bones = [['shoulderF','elbowF'],['elbowF','handF'],['shoulderB','elbowB'],['elbowB','handB'],
+                 ['hipF','kneeF'],['kneeF','footF'],['hipB','kneeB'],['kneeB','footB']];
+  g.lineWidth = 2;
+  bones.forEach((b, i) => {
+    const a = px(J[b[0]]), c = px(J[b[1]]);
+    g.strokeStyle = ['#d32f2f','#f57c00','#388e3c','#1976d2'][i % 4];
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(c[0], c[1]); g.stroke();
+  });
+  const dots = [['shoulderF','#d32f2f'],['elbowF','#f57c00'],['handF','#388e3c'],
+                ['shoulderB','#1976d2'],['elbowB','#8e24aa'],['handB','#00838f'],
+                ['hipF','#5d4037'],['kneeF','#455a64'],['footF','#795548'],
+                ['hipB','#607d8b'],['kneeB','#37474f'],['footB','#8d6e63']];
+  dots.forEach(([k, col]) => {
+    const q = px(J[k]);
+    g.fillStyle = col;
+    g.beginPath(); g.arc(q[0], q[1], 4.5, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+  });
+  return cv.toDataURL('image/png');
+};
+
+// 关节在形变后的实际位置（源图归一化坐标）：直接看拳头到底甩到哪
+window.__tipPos = (charId, anim, frame) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig) return null;
+  const m = rig.boneMatrices(rig.poseAt(anim, frame));
+  // 手/脚在末端骨骼上：手的落点必须用 foreF 的矩阵，���用 armF 的。
+  // 用错矩阵量出来的"拳头位置"是假的（会把整条前臂当成上臂）。
+  const pick = (id, j, boneId) => {
+    const bi = rig.boneIdx[boneId || id];
+    const p = [rig.joints[j][0] * rig.w, rig.joints[j][1] * rig.h];
+    const a = m[bi];
+    return [
+      +(((a[0] * p[0] + a[2] * p[1] + a[4]) / rig.w).toFixed(3)),
+      +(((a[1] * p[0] + a[3] * p[1] + a[5]) / rig.h).toFixed(3))
+    ];
+  };
+  return {
+    handF: pick('armF', 'handF', 'foreF'), elbowF: pick('armF', 'elbowF', 'armF'),
+    handB: pick('armB', 'handB', 'foreB'), elbowB: pick('armB', 'elbowB', 'armB'),
+    footF: pick('legF', 'footF', 'shinF'), footB: pick('legB', 'footB', 'shinB')
+  };
+};
+
+// 分件标签图：把每根肢体认领到的像素染成不同颜色，一眼看出切得对不对
+window.__labelSheet = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.partCv) return null;
+  const ph = rig.outH, pw = rig.outW;
+  const src = document.createElement('canvas');
+  src.width = pw; src.height = ph;
+  const sg = src.getContext('2d', { willReadFrequently: true });
+  sg.drawImage(rig.img, 0, 0, pw, ph);
+  const sd = sg.getImageData(0, 0, pw, ph).data;
+  const cv = document.createElement('canvas');
+  cv.width = pw * 2; cv.height = ph;
+  const g = cv.getContext('2d');
+  g.drawImage(src, 0, 0);
+  const cols = ['#ff5252', '#ffb142', '#33d17a', '#29b6f6', '#ba68c8', '#ff6d00', '#00bfa5', '#d500f9'];
+  const out = g.createImageData(pw, ph);
+  const names = Object.keys(rig.partCv);
+  for (let k = 0; k < pw * ph; k++) {
+    if (sd[k * 4 + 3] < 16) continue;
+    out.data[k * 4] = sd[k * 4]; out.data[k * 4 + 1] = sd[k * 4 + 1];
+    out.data[k * 4 + 2] = sd[k * 4 + 2]; out.data[k * 4 + 3] = 255;
+  }
+  // 直接用分件贴图反推标签：某块肢体不透明的地方就是它的领地
+  for (let i = 0; i < names.length; i++) {
+    const p = rig.partCv[names[i]];
+    const pg = p.getContext('2d', { willReadFrequently: true });
+    const pd = pg.getImageData(0, 0, p.width, p.height).data;
+    const c = hexRgb(cols[i]);
+    for (let k = 0; k < p.width * p.height; k++) {
+      if (pd[k * 4 + 3] < 40) continue;
+      const x = k % p.width, y = (k / p.width) | 0;
+      if (x >= pw || y >= ph) continue;
+      const o = (y * pw + x) * 4;
+      out.data[o] = c[0]; out.data[o + 1] = c[1]; out.data[o + 2] = c[2];
+    }
+  }
+  const lab = document.createElement('canvas');
+  lab.width = pw; lab.height = ph;
+  lab.getContext('2d').putImageData(out, 0, 0);
+  g.drawImage(lab, pw, 0);
+  g.fillStyle = '#fff'; g.font = '13px sans-serif';
+  names.forEach((n, i) => {
+    g.fillStyle = cols[i];
+    g.fillText(n, pw + 8, 20 + i * 16);
+  });
+  return cv.toDataURL('image/png');
+};
+
+function hexRgb(h) {
+  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+}
+
+// 底图叠加：左边原图，右边底图（肢体已被抹掉并补色）
+window.__plateSheet = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.plate) return null;
+  const cv = document.createElement('canvas');
+  const S = 2;
+  cv.width = rig.outW * 2 * S; cv.height = rig.outH * S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e8edf2'; g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(rig.img, 0, 0, rig.w, rig.h, 0, 0, rig.outW * S, rig.outH * S);
+  g.drawImage(rig.plate, 0, 0, rig.plate.width, rig.plate.height,
+    rig.outW * S, 0, rig.outW * S, rig.outH * S);
+  g.strokeStyle = '#b0bec5';
+  g.strokeRect(rig.outW * S + 0.5, 0.5, rig.outW * S - 1, rig.outH * S - 1);
+  return cv.toDataURL('image/png');
+};
+
+window.__curTune = () => Object.assign({}, RIG_TUNE);
+
+// 分件统计：每块肢体认领到多少像素、包围盒在哪
+window.__partStats = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.partCv) return null;
+  const out = {};
+  for (const id in rig.partCv) {
+    const cv = rig.partCv[id];
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    const d = g.getImageData(0, 0, cv.width, cv.height).data;
+    let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let k = 0; k < cv.width * cv.height; k++) {
+      if (d[k * 4 + 3] < 40) continue;
+      n++;
+      const x = k % cv.width, y = (k / cv.width) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    out[id] = { n, bbox: (x1 < 0 ? null : [x0, y0, x1, y1]) };
+  }
+  return { parts: out, claim: rig.partClaim, outW: rig.outW, outH: rig.outH, pw: rig.plate && rig.plate.width, ph: rig.plate && rig.plate.height };
+};
+
+// 底图改动量：抹掉肢体后，有多少像素真的被换过颜色
+window.__plateDiff = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.plate) return null;
+  const pw = rig.plate.width, ph = rig.plate.height;
+  const c = document.createElement('canvas'); c.width = pw; c.height = ph;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(rig.img, 0, 0, pw, ph);
+  const a = g.getImageData(0, 0, pw, ph).data;
+  const b = rig.plate.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, pw, ph).data;
+  let tot = 0, diff = 0;
+  for (let k = 0; k < pw * ph; k++) {
+    if (a[k * 4 + 3] < 16) continue;
+    tot++;
+    if (a[k * 4] !== b[k * 4] || a[k * 4 + 1] !== b[k * 4 + 1] || a[k * 4 + 2] !== b[k * 4 + 2]) diff++;
+  }
+  return { tot, diff, diffPct: +(diff / (tot || 1) * 100).toFixed(1) };
+};
+
+// 分件认领率：肢体像素占全身像素的比例。太低说明 cap 标小了（会留下粘在
+// 身上的残肢），太高说明把躯干也吃进去了（抬手时腰上会缺一块肉）。
+window.__claim = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  return rig ? { claim: rig.partClaim, has: !!rig.partCv } : null;
+};
+
+// 静姿重建误差：把分件后的底图 + 八块肢体重新拼回静姿，
+// 和原立绘逐像素比平均绝对差。
+// 分件接缝处理得对，这个数应该很小；大了说明接缝露馅或者补色补错了。
+window.__recon = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig || !rig.partCv) return null;
+  const box = { px: rig.padXs, pt: 0, bot: rig.padY };
+  const cv = document.createElement('canvas');
+  cv.width = rig.outW + box.px * 2;
+  cv.height = rig.outH + box.bot;
+  rig.renderTo(cv, rig.poseAt('idle', 0), box);
+  // 原图按同样方式贴进去
+  const ref = document.createElement('canvas');
+  ref.width = cv.width; ref.height = cv.height;
+  const rg = ref.getContext('2d', { willReadFrequently: true });
+  rg.drawImage(rig.img, box.px, 0, rig.outW, rig.outH);
+  const a = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
+  const b = rg.getImageData(0, 0, ref.width, ref.height).data;
+  let sum = 0, n = 0, big = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const aa = a[i + 3], ba = b[i + 3];
+    if (aa < 20 && ba < 20) continue;
+    const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    sum += d / 3; n++;
+    if (d / 3 > 90) big++;
+  }
+  return { mean: +(sum / (n || 1)).toFixed(2), bigPct: +(big / (n || 1) * 100).toFixed(2), n };
+};
+
+// 肢体实际位移：各分件末端点（腕/踝）在动作中段的移动量，占身高百分比。
+// 这是"手脚真的动了"的直接度量——之前只量网格拉伸，会选出"什么都不动"的解。
+window.__amp2 = (charId) => {
+  const rig = r.rigs[charId || 'longying'];
+  if (!rig) return null;
+  const tipOf = {
+    armF: rig.joints.handF, foreF: rig.joints.handF,
+    armB: rig.joints.handB, foreB: rig.joints.handB,
+    legF: rig.joints.footF, shinF: rig.joints.footF,
+    legB: rig.joints.footB, shinB: rig.joints.footB
+  };
+  const out = {};
+  for (const name of Object.keys(ANIMS)) {
+    const def = ANIMS[name];
+    if (!def || !def.keys || def.loop) continue;
+    const mid = Math.round(def.total * 0.4);
+    const m0 = rig.boneMatrices(rig.poseAt(name, 0));
+    const m1 = rig.boneMatrices(rig.poseAt(name, mid));
+    const rec = {};
+    for (const id of ['armF', 'foreF', 'armB', 'foreB', 'legF', 'shinF', 'legB', 'shinB']) {
+      const bi = rig.boneIdx[id];
+      const t = tipOf[id];
+      const p = [t[0] * rig.w, t[1] * rig.h];
+      const a = m0[bi], b = m1[bi];
+      const ax = a[0] * p[0] + a[2] * p[1] + a[4], ay = a[1] * p[0] + a[3] * p[1] + a[5];
+      const bx = b[0] * p[0] + b[2] * p[1] + b[4], by = b[1] * p[0] + b[3] * p[1] + b[5];
+      rec[id] = +(Math.hypot(bx - ax, by - ay) / rig.h * 100).toFixed(2);
+    }
+    out[name] = rec;
+  }
+  return out;
+};
+
+// 抓某个动作若干帧的原始烘焙图（透明 PNG）
+window.__shots = (charId, anim, frames) => {
+  const rig = r.rigs[charId];
+  if (!rig) return null;
+  return (frames || []).map(f => {
+    // 每抓一帧先重开烘焙预算：帧图是懒烘焙的，预算用完会拿最近的一帧顶上，
+    // 不重开的话连抓四帧会拿到同一张，之前的目检全看错了。
+    beginRenderFrame(2000);
+    const cv = rig.frame(anim, f);
+    return { f, w: cv.width, h: cv.height, url: cv.toDataURL('image/png') };
+  });
+};
+
+// 抓整张战斗画面：A 出招、B 站着，用来目检挥击弧光/拳锋/残影的合成效果
+window.__scene = (chars, moveName, frame) => {
+  const list = [
+    { side: 0, x: 400, y: 402, facing: 1, charId: chars[0], state: 'attack',
+      move: { name: moveName }, mf: frame, sf: 0, hp: 1000, meter: 100, prev: null },
+    { side: 1, x: 620, y: 402, facing: -1, charId: chars[1], state: 'idle',
+      move: null, sf: 0, mf: 0, hp: 1000, meter: 0, prev: null }
+  ];
+  const snap = { f: 1, phase: 'fight', pf: 60, r: 1, time: 99, p: list, pj: [], proj: [] };
+  r.handleEvents([]);
+  r.render(snap, 1, 16.7);
+  return canvas.toDataURL('image/png');
+};
+</script>
+</body></html>
