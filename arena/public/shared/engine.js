@@ -245,9 +245,18 @@ export class FightEngine {
       const total = m.startup + m.active + m.recovery;
       // 组合键可以在起手阶段打断普通技：两个键总有一前一后（键盘扫描不是同一毫秒），
       // 这里给 1~3 帧的容错，否则「闪身」在真人手上几乎按不出来。
-      if (f.moveFrame <= m.startup && !m.special && !m.super) {
+      // 窗口不能只等于 startup：轻拳起手只有 4 帧（67ms），真人双键间隔
+      // 轻松超过它，网络对战加上往返延迟更是必然漏判。给到 10 帧（167ms）
+      // 仍然要求两键同时按住，不会把正常的连按误认成组合。
+      if (f.moveFrame <= Math.max(m.startup, 10) && !m.special && !m.super) {
         if (down(BTN.LP) && down(BTN.LK)) { this.startDodge(f); f._prevInput = input; return; }
         if (down(BTN.HP) && down(BTN.HK)) { this.startMove(f, 'gb'); f._prevInput = input; return; }
+        // 新组合技同样吃这个容错窗口：先按下的那一键已经出了普通拳，
+        // 第二键在 startup 内补上时直接取消成组合技，真人手速才按得出来。
+        if (down(BTN.LP) && down(BTN.HP) && f.meter >= 30) { this.startMove(f, 'beam'); f._prevInput = input; return; }
+        if (down(BTN.LK) && down(BTN.HK)) { this.startMove(f, 'handspin'); f._prevInput = input; return; }
+        if (down(BTN.LP) && down(BTN.HK) && f.meter >= 30) { this.startMove(f, 'rise'); f._prevInput = input; return; }
+        if (down(BTN.HP) && down(BTN.LK) && f.meter >= 20) { this.startMove(f, 'phantom'); f._prevInput = input; return; }
       }
       // 必杀移动
       if (m.special && m.name && f.moveFrame <= m.startup) {
@@ -282,11 +291,21 @@ export class FightEngine {
     // ---------- 起招 ----------
     let started = false;
 
-    // ① 按键组合：双轻 = 闪身，双重 = 崩防撞
+    // ① 按键组合。四种两键组合互不重叠：
+    //    LP+LK 闪身 / HP+HK 崩防 / LP+HP 光波刃 / LK+HK 倒立风车
+    //    LP+HK 旋身升龙 / HP+LK 影袭。先判耗气够不够，不够就让它退化成普通单键。
     if ((pressed(BTN.LP) && down(BTN.LK)) || (pressed(BTN.LK) && down(BTN.LP))) {
       this.startDodge(f); started = true;
     } else if ((pressed(BTN.HP) && down(BTN.HK)) || (pressed(BTN.HK) && down(BTN.HP))) {
       this.startMove(f, 'gb'); started = true;
+    } else if ((pressed(BTN.LP) && down(BTN.HP)) || (pressed(BTN.HP) && down(BTN.LP))) {
+      if (f.meter >= 30) { this.startMove(f, 'beam'); started = true; }
+    } else if ((pressed(BTN.LK) && down(BTN.HK)) || (pressed(BTN.HK) && down(BTN.LK))) {
+      this.startMove(f, 'handspin'); started = true;
+    } else if ((pressed(BTN.LP) && down(BTN.HK)) || (pressed(BTN.HK) && down(BTN.LP))) {
+      if (f.meter >= 30) { this.startMove(f, 'rise'); started = true; }
+    } else if ((pressed(BTN.HP) && down(BTN.LK)) || (pressed(BTN.LK) && down(BTN.HP))) {
+      if (f.meter >= 20) { this.startMove(f, 'phantom'); started = true; }
     }
 
     // ② 搓招。判定顺序必须是「最长指令优先」：
@@ -295,7 +314,9 @@ export class FightEngine {
       const punch = pressed(BTN.LP) || pressed(BTN.HP);
       const kick = pressed(BTN.LK) || pressed(BTN.HK);
       if (punch || kick) {
-        if (punch && f.meter >= MAX_METER && this.matchMotion(f, [4, 2, 6])) this.startMove(f, 'sup');
+        // 新搓招必须放最前：→↓→ 的尾巴本身就是 →↓，晚判会被升龙掌截走。
+        if (kick && f.meter >= 50 && this.matchMotion(f, [6, 2, 6])) this.startMove(f, 'wheel');
+        else if (punch && f.meter >= MAX_METER && this.matchMotion(f, [4, 2, 6])) this.startMove(f, 'sup');
         else if (punch && f.meter >= 30 && this.matchMotion(f, [6, 2])) this.startMove(f, 'dp');
         else if (punch && f.meter >= 30 && this.matchMotion(f, [2, 6])) this.startMove(f, 'sp');
         else if (kick && f.y === GROUND_Y && this.matchMotion(f, [2, 4])) this.startMove(f, 'spin');
@@ -374,11 +395,12 @@ export class FightEngine {
     f.state = 'attack'; f.stateFrame = 0;
     f.move = m; f.moveFrame = 0; f.moveHit = false; f.hitSlot = -1;
     if (m.meter > 0) f.meter = clamp(f.meter - m.meter, 0, MAX_METER);
+    const newCombo = m.beam || m.rise || m.phantom || m.wheel;
     if (m.super) { f.superFlash = 40; this.emit('super', { side: f.side, name: m.name }); this.hitStop = 10; }
     else if (m.spin) { this.emit('spin', { side: f.side, name: m.name }); }
     else if (m.guardBreak) { this.emit('gb', { side: f.side, name: m.name }); }
-    else if (m.special) this.emit('special', { side: f.side, name: m.name });
-    else this.emit('swing', { side: f.side, heavy: key.startsWith('h') });
+    else if (m.special && !newCombo) this.emit('special', { side: f.side, name: m.name });
+    else if (!m.special && !m.handspin) this.emit('swing', { side: f.side, heavy: key.startsWith('h') });
 
     // 飞行道具 / 特殊位移
     if (f.charId === 'longying' && key === 'sp') this.spawnProjectile(f, 'wave');
@@ -387,15 +409,39 @@ export class FightEngine {
     if (f.charId === 'shiseng' && key === 'sp') { f.armor = 40; this.emit('armor', { side: f.side }); }
     if (f.charId === 'longying' && key === 'sup') { this.spawnProjectile(f, 'dragon'); }
     if (f.charId === 'tiesha' && key === 'sup') { f.x += f.facing * 30; }
+
+    // 新组合技的专属效果。事件单独发，音效才有各自的音色，不会五招共用
+    // 一个 special 提示音；视觉层仍可从 f.move.name 拿到当前招式。
+    if (m.beam) {
+      this.spawnProjectile(f, 'blade');
+      this.emit('beam', { side: f.side, name: m.name });
+    }
+    if (m.handspin) this.emit('handspin', { side: f.side, name: m.name });
+    if (m.rise) { f.vy = -9; this.emit('rise', { side: f.side, name: m.name }); }
+    if (m.phantom) {
+      // 绕到对手身后并回身面向他。瞬移发生在出招帧，判定盒跟随新朝向，
+      // 所以玩家看到的是"人没了，下一瞬背后挨刀"。
+      const foe = this.p[1 - f.side];
+      if (foe) {
+        f.x = clamp(foe.x + f.facing * 56, 40, STAGE_W - 40);
+        f.facing = -f.facing;
+      }
+      this.emit('phantom', { side: f.side, name: m.name });
+      this.emit('blink', { side: f.side });
+    }
+    if (m.wheel) this.emit('wheel', { side: f.side, name: m.name });
   }
 
   spawnProjectile(f, kind) {
     const dmgMul = 0.8 + f.char.stats.power * 0.08;
     this.projectiles.push({
-      kind, owner: f.side, x: f.x + f.facing * 46, y: f.y - 78,
-      vx: f.facing * (kind === 'dragon' ? 12 : 9.5), vy: 0,
-      life: 150, dmg: Math.round((kind === 'dragon' ? 180 : 95) * dmgMul),
-      w: kind === 'dragon' ? 70 : 44, h: kind === 'dragon' ? 46 : 26,
+      kind, owner: f.side, x: f.x + f.facing * 46,
+      y: f.y - (kind === 'blade' ? 88 : 78),
+      vx: f.facing * (kind === 'dragon' ? 12 : kind === 'blade' ? 14 : 9.5), vy: 0,
+      life: kind === 'blade' ? 110 : 150,
+      dmg: Math.round((kind === 'dragon' ? 180 : kind === 'blade' ? 105 : 95) * dmgMul),
+      w: kind === 'dragon' ? 70 : kind === 'blade' ? 64 : 44,
+      h: kind === 'dragon' ? 46 : kind === 'blade' ? 20 : 26,
       hit: false, color: f.char.color
     });
     this.emit('projectile', { side: f.side, kind });

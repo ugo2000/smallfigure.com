@@ -260,7 +260,12 @@ function renderMoves() {
     ['←↙↓↘→ + P', c.specialsEn.sup, c.specials.sup, punch, 'full meter'],
     ['↓↙← + K', 'Whirlwind Kick', '旋风腿', kick, 'spinning · 3 hits'],
     [`${K('LP')} + ${K('LK')}`, 'Side Step', '闪身', 'both at once', 'brief invincibility'],
-    [`${K('HP')} + ${K('HK')}`, 'Guard Crush', '崩防撞', 'both at once', 'breaks guard']
+    [`${K('HP')} + ${K('HK')}`, 'Guard Crush', '崩防撞', 'both at once', 'breaks guard'],
+    [`${K('LP')} + ${K('HP')}`, 'Beam Blade', '光波刃', 'both at once', '30% meter · projectile'],
+    [`${K('LK')} + ${K('HK')}`, 'Handstand Wheel', '倒立风车', 'both at once', 'spinning · 4 hits'],
+    [`${K('LP')} + ${K('HK')}`, 'Rising Spiral', '旋身升龙', 'both at once', '30% meter · invincible'],
+    [`${K('HP')} + ${K('LK')}`, 'Phantom Strike', '影袭', 'both at once', '20% meter · teleport'],
+    ['→↓→ + K', 'Fire Wheel', '风火轮', kick, '50% meter · 3 hits']
   ];
   $('moveList').innerHTML = rows.map(([cmd, en, zh, keys, note]) =>
     `<div class="move-row">
@@ -576,6 +581,23 @@ function onNet(m) {
         case 'spin':
           audio.play('swing', { pan, heavy: true });
           audio.shout('special', { charId: who, name: '旋风腿', pan });
+          break;
+        case 'beam':
+        case 'wheel':
+          audio.play('projectile', { pan });
+          audio.shout('special', { charId: who, name: e.name, pan });
+          break;
+        case 'handspin':
+          audio.play('swing', { pan, heavy: true });
+          audio.shout('special', { charId: who, name: e.name, pan });
+          break;
+        case 'rise':
+          audio.play('special', { pan });
+          audio.shout('special', { charId: who, name: e.name, pan });
+          break;
+        case 'phantom':
+          audio.play('blink', { pan });
+          audio.shout('dodge', { charId: who, pan });
           break;
         case 'gb':
           audio.play('swing', { pan, heavy: true });

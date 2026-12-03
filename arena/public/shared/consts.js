@@ -165,7 +165,20 @@ export function buildMoves(stats, sp) {
     // 闪身：轻拳 + 轻脚 同按。短无敌 + 后撤，用来躲必杀和穿波
     dodge:   { name: '闪身', startup: 1, active: 1, recovery: 12, dmg: 0, stun: 0, bstun: 0, push: 0, box: [0, 0, 0, 0], meter: 0, dodge: true, invuln: [0, 14] },
     // 崩防撞：重拳 + 重脚 同按。伤害不高，但打在防御上直接破防
-    gb:      { name: '崩防撞', startup: 11, active: 4, recovery: 20, dmg: dmg(48), stun: 14, bstun: 22, push: 14, box: [reach(32), 86, 46, 42], meter: 12, guardBreak: true }
+    gb:      { name: '崩防撞', startup: 11, active: 4, recovery: 20, dmg: dmg(48), stun: 14, bstun: 22, push: 14, box: [reach(32), 86, 46, 42], meter: 12, guardBreak: true },
+
+    // ---------- 组合键技 / 新搓招 ----------
+    // 光波刃：轻拳 + 重拳。双拳合气推出一道横斩光刃，近身本体也有判定，
+    // 远程靠 projectile 延伸。负数 meter 表示消耗气（成本在命中时结算）。
+    beam:    { name: '光波刃', startup: 12, active: 8, recovery: 26, dmg: dmg(110), stun: 28, bstun: 14, push: 20, box: [reach(46), 80, 62, 30], meter: -30, special: true, beam: true, knockdown: true },
+    // 倒立风车：轻脚 + 重脚。双手撑地倒立，双腿像风车一样连扫四下。
+    handspin:{ name: '倒立风车', startup: 8, active: 20, recovery: 22, dmg: dmg(40), stun: 14, bstun: 7, push: 5, box: [reach(36), 40, 60, 70], meter: 14, hits: 4, hitGap: 5, lastKnockdown: true, handspin: true },
+    // 旋身升龙：轻拳 + 重脚。螺旋上升的对空技，起手 14 帧无敌。
+    rise:    { name: '旋身升龙', startup: 8, active: 10, recovery: 28, dmg: dmg(150), stun: 30, bstun: 16, push: 26, box: [reach(30), 10, 50, 110], meter: -30, special: true, invuln: [0, 14], knockdown: true, rise: true },
+    // 影袭：重拳 + 轻脚。瞬移到对手身后反手一斩，绕背破防。
+    phantom: { name: '影袭', startup: 10, active: 6, recovery: 22, dmg: dmg(100), stun: 24, bstun: 12, push: 10, box: [reach(34), 80, 50, 36], meter: -20, special: true, phantom: true },
+    // 风火轮：→↓→ + 脚。把气凝成一面竖转光轮推出去，多段切割。
+    wheel:   { name: '风火轮', startup: 12, active: 18, recovery: 24, dmg: dmg(60), stun: 16, bstun: 8, push: 8, box: [reach(46), 70, 66, 50], meter: -50, special: true, hits: 3, hitGap: 6, lastKnockdown: true, wheel: true }
   };
 }
 
@@ -176,5 +189,10 @@ export const COMMANDS = [
   { key: 'sup',  motion: '←↙↓↘→ + P', en: 'QCB, HCF + P', label: '超必杀' },
   { key: 'spin', motion: '↓↙← + K',  en: 'QCB + Kick',   label: '旋风腿' },
   { key: 'dodge',motion: 'LP + LK',   en: 'LP + LK',      label: '闪身' },
-  { key: 'gb',   motion: 'HP + HK',   en: 'HP + HK',      label: '崩防' }
+  { key: 'gb',   motion: 'HP + HK',   en: 'HP + HK',      label: '崩防' },
+  { key: 'beam',   motion: 'LP + HP', en: 'LP + HP',      label: '光波刃' },
+  { key: 'handspin',motion:'LK + HK', en: 'LK + HK',      label: '倒立风车' },
+  { key: 'rise',   motion: 'LP + HK', en: 'LP + HK',      label: '旋身升龙' },
+  { key: 'phantom',motion: 'HP + LK', en: 'HP + LK',      label: '影袭' },
+  { key: 'wheel',  motion: '→↓→ + K', en: 'HCF + Kick',   label: '风火轮' }
 ];

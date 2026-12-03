@@ -380,6 +380,64 @@ const ANIMS = {
     [8,  { x: -0.075, spine: -0.32, rot: -0.16, armF: 1.55, foreF: 1.60, armB: 1.65, foreB: 1.70, sy: 0.92, dLegF: -0.45, dShinF: 0.40 }],
     [13, { x: -0.030, spine: -0.12, rot: -0.06, armF: 1.10, armB: 1.20, sy: 0.97 }],
     [18, {}]
+  ] },
+
+  // ---------- 组合键技 ----------
+  // 光波刃：双拳在腹前合气，再把整条手臂"送"出去。出手瞬间才给 reach，
+  // 这样聚气段看着是蓄力而不是橡皮人拉长。
+  beam: { total: 42, keys: [
+    [0,  {}],
+    [6,  { armF: 0.42, foreF: 0.92, armB: 0.50, foreB: 1.00, spine: -0.10, sy: 0.98, x: -0.010 }],
+    [12, { armF: 0.48, foreF: 1.02, armB: 0.56, foreB: 1.08, spine: -0.14, sy: 0.96, x: -0.014 }],
+    [18, { armF: -0.08, foreF: -0.04, armB: -0.04, foreB: 0.04, reachArmF: 0.16, reachForeF: 0.20, reachArmB: 0.12, reachForeB: 0.16, spine: 0.16, x: 0.030, sy: 1.01 }],
+    [22, { armF: -0.14, foreF: -0.10, armB: -0.08, foreB: -0.02, reachArmF: 0.20, reachForeF: 0.26, reachArmB: 0.16, reachForeB: 0.20, spine: 0.20, x: 0.038, sy: 1.02 }],
+    [30, { armF: 0.20, foreF: 0.30, armB: 0.20, foreB: 0.30, spine: 0.08, x: 0.012 }],
+    [42, {}]
+  ] },
+
+  // 倒立风车：以胯为轴翻过去（rot≈π），双腿在空中交替扫。
+  // 手臂指向"上"是因为 root 翻转后正好落在地面方向——写本地角时要把这一下算进去。
+  handspin: { total: 44, spin: true, bigBox: true, keys: [
+    [0,  {}],
+    [5,  { sy: 0.88, y: 0.03, rot: 0.35, armF: 0.85, foreF: 1.10, armB: 0.90, foreB: 1.15, spine: 0.16, legF: -0.70, shinF: 0.75, legB: 0.30, shinB: 1.10 }],
+    [10, { sy: 0.82, y: -0.01, rot: 2.75, armF: -1.20, foreF: -0.60, armB: -1.30, foreB: -0.70, spine: 0.10, legF: -0.30, shinF: -0.20, legB: -1.20, shinB: 0.40 }],
+    [16, { sy: 0.80, y: -0.02, rot: 3.05, armF: -1.35, foreF: -0.50, armB: -1.25, foreB: -0.65, spine: 0.08, legF: -1.60, shinF: 0.30, legB: -0.20, shinB: -1.00 }],
+    [22, { sy: 0.82, y: -0.01, rot: 3.35, armF: -1.20, foreF: -0.70, armB: -1.40, foreB: -0.55, spine: 0.12, legF: -0.25, shinF: -1.10, legB: -1.55, shinB: 0.35 }],
+    [28, { sy: 0.84, y: 0.00, rot: 3.05, armF: -1.30, foreF: -0.60, armB: -1.20, foreB: -0.75, spine: 0.10, legF: -1.45, shinF: 0.45, legB: -0.35, shinB: -0.90 }],
+    [34, { sy: 0.90, y: 0.02, rot: 1.20, armF: 0.60, foreF: 0.90, armB: 0.70, foreB: 1.00, spine: 0.14, legF: -0.55, shinF: 0.85, legB: 0.25, shinB: 1.00 }],
+    [44, {}]
+  ] },
+
+  // 旋身升龙：蹲身蓄力，然后绕胯转满一圈上升，落地回正。
+  // rot 一整圈必须逐帧烘，按 2 帧一档会跳格。
+  rise: { total: 44, bigBox: true, keys: [
+    [0,  {}],
+    [6,  { sy: 0.86, y: 0.02, spine: 0.20, armF: 0.70, foreF: 1.00, armB: 0.60, foreB: 0.90, legF: 0.75, shinF: 1.20, legB: 0.65, shinB: 1.10 }],
+    [12, { rot: -0.40, y: -0.09, sy: 0.96, armF: -0.90, foreF: -1.00, armB: 0.90, foreB: 0.80, legF: -1.40, shinF: 0.50, legB: -0.60, shinB: 1.10, spine: -0.10 }],
+    [20, { rot: -3.00, y: -0.11, sy: 0.98, armF: -1.20, foreF: -1.10, armB: -0.80, foreB: -0.90, legF: -1.55, shinF: 0.35, legB: -1.30, shinB: 0.60, spine: -0.14 }],
+    [28, { rot: -5.40, y: -0.08, sy: 0.98, armF: -1.00, foreF: -1.00, armB: -0.60, foreB: -0.70, legF: -1.20, shinF: 0.65, legB: -0.90, shinB: 0.85, spine: -0.08 }],
+    [36, { rot: -6.28, y: -0.01, sy: 0.94, armF: 0.20, foreF: 0.40, armB: 0.40, foreB: 0.60, legF: -0.40, shinF: 0.80, legB: 0.10, shinB: 1.00, spine: 0.06 }],
+    [44, {}]
+  ] },
+
+  // 影袭：压低身形滑步，反手一斩。位移由引擎瞬移完成，这里只管姿态。
+  phantom: { total: 38, keys: [
+    [0,  {}],
+    [5,  { sy: 0.90, y: 0.01, x: -0.020, spine: 0.18, armF: 1.10, foreF: 1.30, armB: 0.80, foreB: 1.00, dLegF: 0.20, dShinF: 0.30 }],
+    [10, { sy: 0.94, y: 0.00, x: 0.045, spine: -0.10, armF: 1.60, foreF: 1.40, armB: 0.30, foreB: 0.80, reachArmF: 0.08, dLegF: -0.25 }],
+    [15, { armF: -0.30, foreF: -0.20, armB: 1.80, foreB: 1.50, reachArmF: 0.20, reachForeF: 0.22, spine: 0.22, x: 0.035, sy: 0.98 }],
+    [22, { armF: 0.40, foreF: 0.60, armB: 0.90, foreB: 1.00, spine: 0.10, x: 0.008 }],
+    [38, {}]
+  ] },
+
+  // 风火轮：把气凝成竖转光轮，身体侧转把轮推出去。
+  wheel: { total: 48, spin: true, keys: [
+    [0,  {}],
+    [8,  { armF: 0.50, foreF: -0.90, armB: 0.55, foreB: -0.85, spine: -0.12, sy: 0.97, x: -0.012 }],
+    [16, { armF: 0.10, foreF: -0.40, armB: 0.20, foreB: -0.35, rot: 0.25, spine: 0.06, x: 0.010, reachArmF: 0.06, reachArmB: 0.06 }],
+    [24, { armF: -0.10, foreF: -0.05, armB: -0.05, foreB: 0.00, rot: 0.55, spine: 0.18, x: 0.026, reachArmF: 0.14, reachForeF: 0.18, reachArmB: 0.10, reachForeB: 0.14 }],
+    [32, { armF: 0.10, foreF: 0.20, armB: 0.15, foreB: 0.25, rot: 0.35, spine: 0.10, x: 0.014 }],
+    [48, {}]
   ] }
 };
 
@@ -388,7 +446,9 @@ const MOVE_KEY = {
   '轻拳': 'lp', '重拳': 'hp', '轻脚': 'lk', '重脚': 'hk',
   '蹲轻拳': 'clp', '蹲重拳': 'chp', '蹲轻脚': 'clk', '扫堂腿': 'chk',
   '跳轻拳': 'jlp', '跳重拳': 'jhp', '跳轻脚': 'jlk', '跳重脚': 'jhk',
-  '旋风腿': 'spin', '闪身': 'dodge'
+  '旋风腿': 'spin', '闪身': 'dodge',
+  '光波刃': 'beam', '倒立风车': 'handspin', '旋身升龙': 'rise',
+  '影袭': 'phantom', '风火轮': 'wheel'
 };
 
 const DEFAULTS = { sx: 1, sy: 1 };
@@ -444,12 +504,14 @@ const FRAME_STEP = {
   jlp: 2, jhp: 2, jlk: 2, jhk: 2, sp: 2, dp: 2, sup: 3,
   // 旋转必须逐帧烘：按 18 度一档量化的话，一圈只有 20 个姿势，转起来像跳格。
   spin: 1, dodge: 1,
+  beam: 2, handspin: 1, rise: 1, phantom: 2, wheel: 1,
   hitstun: 2, blockstun: 2, knockdown: 2
 };
 
 // 这几套动作会把肢体甩出立绘原边界很远（直拳、鞭腿、突进、必杀），
 // 只有它们需要最宽的画布边距。其余招式省下的白边全归内存。
-const WIDE_ANIM = new Set(['hp', 'hk', 'chp', 'chk', 'jhp', 'jhk', 'sp', 'dp', 'sup', 'spin']);
+const WIDE_ANIM = new Set(['hp', 'hk', 'chp', 'chk', 'jhp', 'jhk', 'sp', 'dp', 'sup', 'spin',
+  'beam', 'handspin', 'rise', 'phantom', 'wheel']);
 
 export class SpriteRig {
   constructor(img, charId, outH) {

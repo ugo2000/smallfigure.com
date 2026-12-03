@@ -361,6 +361,26 @@ export class Renderer {
           this.shake = Math.max(this.shake, 7);
           this.burst(p.x, p.y - 100, 16, '#ffffff', 6);
         }
+      } else if (e.type === 'beam' || e.type === 'wheel') {
+        const p = this.lastSnap && this.lastSnap.p && this.lastSnap.p[e.side];
+        if (p) {
+          const x = p.x + (p.facing || 1) * 52, y = p.y - 88;
+          this.ring(x, y, '#ffe6a0', 92); this.burst(x, y, 20, '#fff', 6);
+          this.shake = Math.max(this.shake, 6);
+        }
+      } else if (e.type === 'handspin') {
+        const p = this.lastSnap && this.lastSnap.p && this.lastSnap.p[e.side];
+        if (p) {
+          this.dust(p.x, GROUND_Y + 2, 14);
+          this.ring(p.x, p.y - 92, '#ffffff', 100);
+          this.shake = Math.max(this.shake, 8);
+        }
+      } else if (e.type === 'rise') {
+        const p = this.lastSnap && this.lastSnap.p && this.lastSnap.p[e.side];
+        if (p) {
+          this.burst(p.x, p.y - 74, 26, '#ffe6a0', 7);
+          this.ring(p.x, p.y - 92, '#ffffff', 80);
+        }
       } else if (e.type === 'dodge') {
         const p = this.lastSnap && this.lastSnap.p && this.lastSnap.p[e.side];
         if (p) {
@@ -1349,6 +1369,106 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 组合技专属光效。坐标是角色本地系：+x 正前方，原点在脚下，y 向上为负。
+  // 每招只说一件事：光波刃是"推出去"，倒立风车是"地面卷起来"，旋身升龙是
+  // "螺旋上升"，影袭是"一道斜斩"，风火轮是"轮子越转越靠前"。
+  drawComboFx(ctx, anim, mf, def, tip, DH, c) {
+    const total = def.total || 40;
+    const a = c.accent;
+    const fade = 1 - clamp((mf - total * 0.72) / (total * 0.28), 0, 1);
+    if (fade <= 0.01) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (anim === 'beam') {
+      // 聚气：双拳之间的光球；出手：楔形光刃 + 三条速度线
+      const charge = clamp(mf / 12, 0, 1);
+      const fire = clamp((mf - 12) / 10, 0, 1);
+      if (mf < 18) {
+        const x = tip ? tip[0] * 0.55 : DH * 0.18;
+        const y = tip ? tip[1] : -DH * 0.55;
+        const r = DH * (0.04 + charge * 0.11);
+        const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+        g.addColorStop(0, '#fff'); g.addColorStop(0.35, a); g.addColorStop(1, 'transparent');
+        ctx.globalAlpha = 0.85 * fade; ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+      if (fire > 0) {
+        const x0 = DH * 0.22, y = -DH * 0.56, len = DH * 0.52 * fire, hh = DH * 0.055;
+        ctx.globalAlpha = fade * 0.9; ctx.fillStyle = a;
+        ctx.beginPath(); ctx.moveTo(x0, y - hh); ctx.lineTo(x0 + len, y); ctx.lineTo(x0, y + hh); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.moveTo(x0 + DH * 0.06, y - hh * 0.32); ctx.lineTo(x0 + len, y); ctx.lineTo(x0 + DH * 0.06, y + hh * 0.32); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = fade * 0.55;
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath(); ctx.moveTo(x0 + 8, y + k * DH * 0.085);
+          ctx.lineTo(x0 + len * 0.82, y + k * DH * 0.04); ctx.stroke();
+        }
+      }
+    } else if (anim === 'handspin') {
+      // 人倒过来了，扫的是上半圈；地面那道椭圆风压告诉观众"脚从地上卷起来"
+      const q = clamp((mf - 5) / 24, 0, 1);
+      if (q > 0) {
+        const y = -DH * 0.58;
+        ctx.globalAlpha = fade * 0.42; ctx.strokeStyle = a; ctx.lineWidth = DH * 0.016;
+        ctx.beginPath(); ctx.ellipse(0, -DH * 0.025, DH * 0.34, DH * 0.055, 0, 0, 7); ctx.stroke();
+        for (let k = 0; k < 3; k++) {
+          ctx.globalAlpha = fade * (0.72 - k * 0.14);
+          ctx.strokeStyle = k === 1 ? '#fff' : a; ctx.lineWidth = DH * (0.016 - k * 0.003);
+          const ang = q * Math.PI * 3.4 + k * 2.1;
+          ctx.beginPath(); ctx.arc(0, y, DH * (0.19 + k * 0.055), ang, ang + 0.95); ctx.stroke();
+        }
+      }
+    } else if (anim === 'rise') {
+      // 底部收束、顶部散开的光柱，两条正弦轨迹绕着它爬升
+      const q = clamp((mf - 6) / 24, 0, 1);
+      if (q > 0) {
+        const g = ctx.createLinearGradient(0, 0, 0, -DH * 1.08);
+        g.addColorStop(0, 'transparent'); g.addColorStop(0.55, a); g.addColorStop(1, 'transparent');
+        ctx.globalAlpha = fade * 0.32; ctx.fillStyle = g;
+        ctx.fillRect(-DH * 0.085, -DH * 1.08, DH * 0.17, DH * 1.08);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = DH * 0.009; ctx.globalAlpha = fade * 0.8;
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          for (let i = 0; i <= 22; i++) {
+            const t = i / 22, yy = -DH * 1.02 * t;
+            const xx = Math.sin(t * Math.PI * 3.2 + q * 6 + k * 3) * DH * 0.16;
+            i === 0 ? ctx.moveTo(xx, yy) : ctx.lineTo(xx, yy);
+          }
+          ctx.stroke();
+        }
+      }
+    } else if (anim === 'phantom') {
+      // 反手斜斩：一粗一细两条白线，粗的定位、细的给锋利感
+      const q = clamp((mf - 4) / 12, 0, 1);
+      if (q > 0) {
+        ctx.globalAlpha = fade * 0.9; ctx.lineCap = 'round';
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = DH * 0.038;
+        ctx.beginPath(); ctx.moveTo(-DH * 0.12, -DH * 0.26); ctx.lineTo(DH * 0.46, -DH * 0.82); ctx.stroke();
+        ctx.strokeStyle = a; ctx.lineWidth = DH * 0.012;
+        ctx.beginPath(); ctx.moveTo(-DH * 0.10, -DH * 0.28); ctx.lineTo(DH * 0.48, -DH * 0.84); ctx.stroke();
+      }
+    } else if (anim === 'wheel') {
+      // 光轮越转越靠前，八根辐条让"转"读得出来（只有圆环看不出旋转）
+      const q = clamp((mf - 10) / 18, 0, 1);
+      if (q > 0) {
+        const cx = DH * (0.22 + q * 0.28), cy = -DH * 0.52, r = DH * (0.17 + q * 0.07);
+        const rot = q * Math.PI * 4;
+        ctx.globalAlpha = fade * 0.9; ctx.strokeStyle = a; ctx.lineWidth = DH * 0.026;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = DH * 0.007; ctx.globalAlpha = fade * 0.75;
+        for (let k = 0; k < 8; k++) {
+          const ang = rot + k * Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * r * 0.32, cy + Math.sin(ang) * r * 0.32);
+          ctx.lineTo(cx + Math.cos(ang) * r * 0.96, cy + Math.sin(ang) * r * 0.96);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   // ---------- 攻击特效基元 ----------
   // 挥击弧的几何：不同招式打的高度、半径、扫过方向都不一样。
   // 弧心放在身体【前方】而不是肩上——弧心在肩部时，画出来是头顶一圈光环，
@@ -1646,6 +1766,8 @@ export class Renderer {
       const act1 = Math.round(total * 0.62);
       const big = anim === 'sup' || anim === 'sp' || anim === 'dp' || anim === 'chp' || anim === 'hk';
       const huge = anim === 'sup';
+      // 五个新组合技各有专属光效，不再叠通用挥击弧（两种语言同时出现会互相打架）
+      const custom = anim === 'beam' || anim === 'handspin' || anim === 'rise' || anim === 'phantom' || anim === 'wheel';
       // 取当前帧的真实拳锋/脚尖。peek 不触发烘焙，不会拖慢出帧。
       const tipCv = rig.peekFrame(anim, frame);
       let tip = this.limbTip(rig, tipCv, kicking ? 'footF' : 'handF', DH);
@@ -1656,10 +1778,11 @@ export class Renderer {
         if (tb && (!tip || tb[0] > tip[0] + 6 || tb[1] < tip[1] - 18)) tip = tb;
       }
       const swing = this.swingParams(anim, kicking, big, huge, DH, tip);
+      if (custom) this.drawComboFx(ctx, anim, mf, def, tip, DH, c);
 
       // 弧光：整段 active + 一点收尾，随时间扫过去并淡出
       const raw = (mf - act0) / Math.max(1, act1 - act0);
-      if (raw >= -0.35 && raw <= 1.5) {
+      if (!custom && raw >= -0.35 && raw <= 1.5) {
         const p = clamp(raw, 0, 1.35);
         const head = clamp(p, 0, 1);
         // 弧从 a0 扫到 a0 + span*head，尾巴比头长一点，读起来像"刚扫过"
@@ -1685,7 +1808,7 @@ export class Renderer {
 
       // 频率线：沿挥击方向拉三条细线，速度感来自这里
       const lineP = clamp((mf - act0 + 2) / 8, 0, 1);
-      if (mf >= act0 - 1 && mf <= act1 + 2) {
+      if (!custom && mf >= act0 - 1 && mf <= act1 + 2) {
         const la = (1 - lineP) * 0.5;
         ctx.save();
         ctx.globalAlpha = la;
@@ -1730,6 +1853,21 @@ export class Renderer {
           x === -35 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
         }
         ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (p.kind === 'blade') {
+      // 横斩光刃：楔形主体 + 白芯 + 三条尾迹，和圆球波一眼分得开
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = p.color; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.moveTo(-p.w / 2, 0); ctx.lineTo(p.w / 2, -p.h / 2);
+      ctx.lineTo(p.w / 2, p.h / 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.95;
+      ctx.beginPath(); ctx.moveTo(-p.w / 2 + 6, 0); ctx.lineTo(p.w / 2 - 4, -p.h / 5);
+      ctx.lineTo(p.w / 2 - 4, p.h / 5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = 0.5;
+      for (let k = -1; k <= 1; k++) {
+        ctx.beginPath(); ctx.moveTo(-p.w / 2, k * p.h * 0.45);
+        ctx.lineTo(-p.w / 2 - 24, k * p.h * 0.18); ctx.stroke();
       }
       ctx.globalAlpha = 1;
     } else {
